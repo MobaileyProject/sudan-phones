@@ -75,7 +75,7 @@ def issue_otp(user, purpose, channel):
         purpose=purpose,
         channel=channel,
         digest=make_password(code),
-        expires_at=timezone.now() + timedelta(minutes=5),
+        expires_at=timezone.now() + timedelta(minutes=30),
     )
     # Delivery is inside the caller transaction: a provider failure rolls back issuance.
     try:

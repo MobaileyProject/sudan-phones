@@ -533,3 +533,88 @@ class MarketplaceContractTests(InventoryFixture, TestCase):
         )
         self.assertEqual(dup_m.status_code, 409, dup_m.content)
         self.assertEqual(dup_m.data["error"]["code"], "EMAIL_ALREADY_REGISTERED")
+
+    def test_international_buyer_signup_30m_otp_and_sudan_only_store_registration(self):
+        from datetime import timedelta
+        from unittest.mock import MagicMock, patch
+        from django.core.cache import cache
+        from django.utils import timezone
+        from core.models import OTPChallenge
+        from core.identity.delivery import deliver_otp
+
+        cache.clear()
+        sent_codes = []
+
+        def fake_deliver(destination, code):
+            sent_codes.append((destination, code))
+
+        # 1. Buyer registers with an Egyptian (+20) international number -> succeeds & issues 30-min OTP
+        with override_settings(OTP_DELIVERY_BACKEND="core.tests.test_identity_stores.capture_otp"):
+            pass
+        with patch("core.identity.services.import_string", return_value=fake_deliver):
+            client = APIClient()
+            res = client.post(
+                "/api/v1/auth/register",
+                {
+                    "phone": "+201012345678",
+                    "password": "Strong-Pass42",
+                    "name": "Cairo Buyer",
+                    "channel": "whatsapp",
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, 201, res.content)
+            self.assertEqual(len(sent_codes), 1)
+            self.assertEqual(sent_codes[0][0], "+201012345678")
+
+            challenge = OTPChallenge.objects.order_by("-pk").first()
+            remaining = challenge.expires_at - timezone.now()
+            self.assertGreater(remaining, timedelta(minutes=28))
+            self.assertLessEqual(remaining, timedelta(minutes=31))
+
+            # Verify OTP code matches and activates the international account
+            ver = client.post(
+                "/api/v1/merchant/auth/verify",
+                {"channel": "whatsapp", "code": sent_codes[0][1]},
+                format="json",
+            )
+            self.assertEqual(ver.status_code, 200, ver.content)
+
+            # Login works with the international phone number
+            login_client = APIClient()
+            cache.clear()
+            lg = login_client.post(
+                "/api/v1/auth/login",
+                {"phone": "+201012345678", "password": "Strong-Pass42"},
+                format="json",
+            )
+            self.assertEqual(lg.status_code, 200, lg.content)
+
+            # 2. Merchant / store registration rejects non-Sudanese (+20) phone with 400
+            cache.clear()
+            m_res = APIClient().post(
+                "/api/v1/merchant/auth/register",
+                {
+                    "phone": "+201099887766",
+                    "password": "Strong-Pass42",
+                    "name": "Foreign Store",
+                    "channel": "whatsapp",
+                },
+                format="json",
+            )
+            self.assertEqual(m_res.status_code, 400, m_res.content)
+
+        # 3. WhatsApp Web bridge adapter sends JSON with secret header
+        fake_resp = MagicMock()
+        fake_resp.__enter__.return_value.read.return_value = b'{"ok": true}'
+        with override_settings(
+            WHATSAPP_WEB_BRIDGE_URL="http://127.0.0.1:3005/send-otp",
+            WHATSAPP_WEB_BRIDGE_SECRET="test-bridge-secret",
+        ), patch("core.identity.delivery.urlopen", return_value=fake_resp) as mock_open:
+            deliver_otp("+201012345678", "123456")
+            self.assertEqual(mock_open.call_count, 1)
+            req = mock_open.call_args[0][0]
+            self.assertEqual(req.full_url, "http://127.0.0.1:3005/send-otp")
+            self.assertEqual(req.headers.get("X-bridge-secret"), "test-bridge-secret")
+            self.assertIn(b"123456", req.data)
+            self.assertIn(b"30", req.data)
