@@ -12,12 +12,31 @@ def deliver_otp(destination, code):
     if "@" in destination:
         delivered = send_mail(
             "Souq Phone verification",
-            f"رمز التحقق / Verification code: {code}\nExpires in 5 minutes.",
+            f"رمز التحقق / Verification code: {code}\nصالح لمدة 30 دقيقة / Expires in 30 minutes.",
             settings.DEFAULT_FROM_EMAIL,
             [destination],
             fail_silently=False,
         )
         require(delivered == 1, "DELIVERY_UNAVAILABLE", 503)
+        return
+    if settings.WHATSAPP_WEB_BRIDGE_URL:
+        message = (
+            f"رمز التحقق الخاص بك في سوق فون هو: {code}\n"
+            f"Your Sudan Phones verification code is: {code}\n"
+            f"صالح لمدة 30 دقيقة / Expires in 30 minutes."
+        )
+        headers = {"Content-Type": "application/json"}
+        if settings.WHATSAPP_WEB_BRIDGE_SECRET:
+            headers["X-Bridge-Secret"] = settings.WHATSAPP_WEB_BRIDGE_SECRET
+        request = Request(
+            settings.WHATSAPP_WEB_BRIDGE_URL,
+            data=json.dumps({"phone": destination, "message": message}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        with urlopen(request, timeout=15) as response:
+            result = json.loads(response.read(65536))
+        require(bool(result.get("ok")), "DELIVERY_UNAVAILABLE", 503)
         return
     require(
         all(

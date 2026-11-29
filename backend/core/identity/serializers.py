@@ -6,8 +6,17 @@ from core.common.serializers import StrictSerializer
 
 
 class PhoneField(serializers.RegexField):
+    """Sudan (+249) E.164 phone number required for store / merchant registration."""
+
     def __init__(self, **kwargs):
         super().__init__(r"^\+249[1-9][0-9]{8}$", **kwargs)
+
+
+class InternationalPhoneField(serializers.RegexField):
+    """Any country E.164 phone number (+<country><digits>, 7-15 digits)."""
+
+    def __init__(self, **kwargs):
+        super().__init__(r"^\+[1-9][0-9]{6,14}$", **kwargs)
 
 
 class PasswordField(serializers.CharField):
@@ -26,7 +35,7 @@ class PasswordField(serializers.CharField):
 
 
 class RegisterInput(StrictSerializer):
-    phone = PhoneField()
+    phone = InternationalPhoneField()
     password = PasswordField()
     name = serializers.CharField(max_length=150)
     email = serializers.EmailField(required=False)
@@ -38,8 +47,12 @@ class RegisterInput(StrictSerializer):
         return attrs
 
 
+class MerchantRegisterInput(RegisterInput):
+    phone = PhoneField()
+
+
 class LoginInput(StrictSerializer):
-    phone = PhoneField(required=False)
+    phone = InternationalPhoneField(required=False)
     email = serializers.EmailField(required=False)
     password = serializers.CharField(
         write_only=True, trim_whitespace=False, max_length=128
@@ -93,7 +106,7 @@ class VerifyInput(StrictSerializer):
 
 
 class RecoverInput(StrictSerializer):
-    phone = PhoneField()
+    phone = InternationalPhoneField()
     channel = serializers.ChoiceField(choices=["whatsapp", "email"], default="whatsapp")
     code = serializers.RegexField(r"^[0-9]{6}$", required=False)
     password = PasswordField(required=False)

@@ -42,9 +42,9 @@ class FrontendAlignmentTests(InventoryFixture, TestCase):
         self.guest = APIClient()
 
     def test_strict_sudan_phone_and_email_login(self):
-        # Reject non-Sudan phone numbers strictly
+        # Reject non-Sudan phone numbers strictly for merchant / store registration
         bad = self.guest.post(
-            "/api/v1/auth/register",
+            "/api/v1/merchant/auth/register",
             {
                 "phone": "+201012345678",
                 "password": "Strong-Password42",

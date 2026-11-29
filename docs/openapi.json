@@ -1801,7 +1801,7 @@
           },
           "phone": {
             "minLength": 1,
-            "pattern": "^\\+249[1-9][0-9]{8}$",
+            "pattern": "^\\+[1-9][0-9]{6,14}$",
             "type": "string"
           }
         },
@@ -2170,6 +2170,45 @@
           "version",
           "warranty_days",
           "warranty_months"
+        ],
+        "type": "object"
+      },
+      "MerchantRegisterInputRequest": {
+        "properties": {
+          "channel": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ChannelEnum"
+              }
+            ],
+            "default": "whatsapp"
+          },
+          "email": {
+            "format": "email",
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 150,
+            "minLength": 1,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string",
+            "writeOnly": true
+          },
+          "phone": {
+            "minLength": 1,
+            "pattern": "^\\+249[1-9][0-9]{8}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "password",
+          "phone"
         ],
         "type": "object"
       },
@@ -3541,7 +3580,7 @@
           },
           "phone": {
             "minLength": 1,
-            "pattern": "^\\+249[1-9][0-9]{8}$",
+            "pattern": "^\\+[1-9][0-9]{6,14}$",
             "type": "string"
           }
         },
@@ -3578,7 +3617,7 @@
           },
           "phone": {
             "minLength": 1,
-            "pattern": "^\\+249[1-9][0-9]{8}$",
+            "pattern": "^\\+[1-9][0-9]{6,14}$",
             "type": "string"
           }
         },
@@ -25009,17 +25048,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RegisterInputRequest"
+                "$ref": "#/components/schemas/MerchantRegisterInputRequest"
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
-                "$ref": "#/components/schemas/RegisterInputRequest"
+                "$ref": "#/components/schemas/MerchantRegisterInputRequest"
               }
             },
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/RegisterInputRequest"
+                "$ref": "#/components/schemas/MerchantRegisterInputRequest"
               }
             }
           },

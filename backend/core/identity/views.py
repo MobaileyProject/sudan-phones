@@ -10,6 +10,7 @@ from core.common.serializers import AcceptedResponse
 from . import services
 from .serializers import (
     RegisterInput,
+    MerchantRegisterInput,
     LoginInput,
     GoogleLoginInput,
     MeUpdateInput,
@@ -48,10 +49,10 @@ class RegisterView(AuthView):
 
 
 class MerchantRegisterView(AuthView):
-    @contract("API-051", "P3", auth=[], request=RegisterInput, response=SessionResponse)
+    @contract("API-051", "P3", auth=[], request=MerchantRegisterInput, response=SessionResponse)
     def post(self, request):
         user = services.register(
-            self.validated(RegisterInput, request.data), merchant=True
+            self.validated(MerchantRegisterInput, request.data), merchant=True
         )
         login(request, user)
         return Response(

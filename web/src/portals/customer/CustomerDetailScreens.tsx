@@ -1822,11 +1822,11 @@ export function CustomerAccountSettings({
     (user?.phone && user.phone.includes('@') ? user.phone : '');
 
   const [nameInput, setNameInput] = useState(user?.name || '');
-  const [phoneInput, setPhoneInput] = useState(safeUserPhone.replace(/^\+249\s*/, ''));
+  const [phoneInput, setPhoneInput] = useState(safeUserPhone);
 
   useEffect(() => {
     setNameInput(user?.name || me?.name || '');
-    setPhoneInput(safeUserPhone.replace(/^\+249\s*/, ''));
+    setPhoneInput(safeUserPhone);
   }, [user?.name, me?.name, safeUserPhone]);
 
   const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft;
@@ -1835,9 +1835,9 @@ export function CustomerAccountSettings({
   const trimmedName = nameInput.trim();
   const trimmedPhone = phoneInput.trim();
   const formattedPhone = trimmedPhone
-    ? trimmedPhone.startsWith('+249')
+    ? trimmedPhone.startsWith('+')
       ? trimmedPhone
-      : `+249 ${trimmedPhone}`
+      : `+${trimmedPhone}`
     : '';
   const isDirty = Boolean(
     user && (trimmedName !== user.name || formattedPhone !== safeUserPhone)
@@ -2035,22 +2035,19 @@ export function CustomerAccountSettings({
               htmlFor="account-settings-phone"
               className="block text-[11.5px] font-semibold text-[#566E61] mb-1.5"
             >
-              {lang === 'ar' ? 'رقم الهاتف السوداني' : 'Sudan Phone Number'}
+              {lang === 'ar' ? 'رقم الهاتف' : 'Phone Number'}
             </label>
             <div
               className="flex items-center clay-inset rounded-[18px] overflow-hidden"
               dir="ltr"
             >
-              <span className="px-3.5 py-3 text-xs font-mono-num font-bold text-[#245A3D] border-r border-[#172B20]/[0.08]">
-                +249
-              </span>
               <input
                 id="account-settings-phone"
                 type="tel"
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
                 placeholder={lang === 'ar' ? 'لم يتم إضافة رقم هاتف' : 'Not added yet'}
-                className="flex-1 px-3 py-3 bg-transparent text-xs text-[#172B20] font-mono-num placeholder:text-[#7D9186] focus:outline-none"
+                className="flex-1 px-3.5 py-3 bg-transparent text-xs text-[#172B20] font-mono-num placeholder:text-[#7D9186] focus:outline-none"
               />
             </div>
           </div>

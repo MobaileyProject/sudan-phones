@@ -847,7 +847,7 @@ export function MobileAppAuthScreens({
     }
 
     if (origin === 'recovery') {
-      const phoneErr = validatePhoneForMode(true);
+      const phoneErr = validatePhoneForMode(false);
       if (phoneErr) {
         setValidationError('phone', phoneErr);
         return;
@@ -858,14 +858,14 @@ export function MobileAppAuthScreens({
         return;
       }
       if (origin === 'register') {
-        const phoneErr = validatePhoneForMode(true);
+        const phoneErr = validatePhoneForMode(false);
         if (phoneErr) {
           setValidationError('phone', phoneErr);
           return;
         }
       }
     } else {
-      const phoneErr = validatePhoneForMode(true);
+      const phoneErr = validatePhoneForMode(false);
       if (phoneErr) {
         setValidationError('phone', phoneErr);
         return;
@@ -895,7 +895,7 @@ export function MobileAppAuthScreens({
     clearError();
     setOtpChannel(channel);
     setLoadingMode(channel);
-    const e164Phone = `+249${phoneDigits.replace(/\D/g, '')}`;
+    const e164Phone = `${effectiveDialCode}${phoneDigits.replace(/\D/g, '')}`;
 
     try {
       if (origin === 'register') {
@@ -1062,7 +1062,7 @@ export function MobileAppAuthScreens({
 
     setOtpError('');
     setLoadingMode(otpChannel);
-    const e164Phone = `+249${phoneDigits.replace(/\D/g, '')}`;
+    const e164Phone = `${effectiveDialCode}${phoneDigits.replace(/\D/g, '')}`;
 
     try {
       if (otpOrigin === 'recovery') {
@@ -2694,7 +2694,7 @@ export function MobileAppAuthScreens({
                     type="button"
                     disabled={countdown > 0 || loadingMode !== null}
                     onClick={async () => {
-                      const e164Phone = `+249${phoneDigits.replace(/\D/g, '')}`;
+                      const e164Phone = `${effectiveDialCode}${phoneDigits.replace(/\D/g, '')}`;
                       try {
                         if (otpOrigin === 'recovery') {
                           await api.recoverPassword({ phone: e164Phone, channel: otpChannel });
@@ -2821,11 +2821,11 @@ export function MobileAppAuthScreens({
                   id="auth-recovery-phone"
                   label={tText(AUTH_COPY.registeredWhatsAppLabel, lang)}
                   lang={lang}
-                  dialCode="+249"
-                  onDialCodeChange={() => {}}
+                  dialCode={dialCode}
+                  onDialCodeChange={handleDialCodeChange}
                   value={phoneDigits}
                   onChange={(next) => {
-                    setPhoneDigits(formatPhoneByDialCode(next, '+249'));
+                    setPhoneDigits(formatPhoneByDialCode(next, dialCode));
                     clearError();
                   }}
                   onClear={() => {
