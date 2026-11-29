@@ -448,6 +448,14 @@
     "authentication": "public"
   },
   {
+    "api_id": "API-116",
+    "method": "POST",
+    "path": "/api/v1/me/chats/{thread_key}/read",
+    "phase": "P5",
+    "operation_id": "api_116",
+    "authentication": "public"
+  },
+  {
     "api_id": "API-084",
     "method": "GET",
     "path": "/api/v1/me/favorites",

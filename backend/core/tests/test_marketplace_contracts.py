@@ -409,3 +409,65 @@ class MarketplaceContractTests(InventoryFixture, TestCase):
             format="json",
         )
         self.assertEqual(clear.status_code, 200, clear.content)
+
+    def test_buyer_chat_unread_count_notifications_and_read_receipt(self):
+        from core.models import Account
+
+        buyer = get_user_model().objects.create_user(
+            username="chat_buyer_qa",
+            email="chatbuyer@example.com",
+            password="Strong-Pass42",
+            first_name="Chat Buyer",
+        )
+        Account.objects.create(user=buyer, phone="+249911223344", phone_verified=True)
+        buyer_client = APIClient()
+        buyer_client.force_authenticate(buyer)
+
+        # Buyer messages Store
+        sent = buyer_client.post(
+            f"/api/v1/stores/{self.store.pk}/messages",
+            {"text": "Hello store, is this phone ready?"},
+            format="json",
+        )
+        self.assertEqual(sent.status_code, 201, sent.content)
+
+        # Merchant sees unread_count == 1 and unread new_message notification
+        m_chats = self.client.get("/api/v1/stores/me/chats")
+        self.assertEqual(m_chats.status_code, 200)
+        self.assertEqual(len(m_chats.data["data"]), 1)
+        tkey = m_chats.data["data"][0]["thread_key"]
+        self.assertEqual(m_chats.data["data"][0]["unread_count"], 1)
+
+        m_notifs = self.client.get("/api/v1/me/notifications")
+        self.assertEqual(m_notifs.status_code, 200)
+        self.assertTrue(
+            any(n["type"] == "new_message" and not n["read"] for n in m_notifs.data["data"])
+        )
+
+        # Merchant replies -> unread_by_store resets to 0 and buyer gets unread_count == 1 + chat_reply notif
+        reply = self.client.post(
+            f"/api/v1/stores/me/chats/{tkey}/reply",
+            {"text": "Yes, come inspect anytime!"},
+            format="json",
+        )
+        self.assertEqual(reply.status_code, 201, reply.content)
+
+        b_chats = buyer_client.get("/api/v1/me/chats")
+        self.assertEqual(b_chats.status_code, 200)
+        self.assertEqual(b_chats.data["data"][0]["unread_count"], 1)
+
+        b_notifs = buyer_client.get("/api/v1/me/notifications")
+        self.assertEqual(b_notifs.status_code, 200)
+        self.assertTrue(
+            any(n["type"] == "chat_reply" and not n["read"] for n in b_notifs.data["data"])
+        )
+
+        # Buyer marks thread read -> unread_count resets to 0 and chat_reply notif becomes read
+        read_res = buyer_client.post(f"/api/v1/me/chats/{tkey}/read")
+        self.assertEqual(read_res.status_code, 200, read_res.content)
+        b_chats_after = buyer_client.get("/api/v1/me/chats")
+        self.assertEqual(b_chats_after.data["data"][0]["unread_count"], 0)
+        b_notifs_after = buyer_client.get("/api/v1/me/notifications")
+        self.assertFalse(
+            any(n["type"] == "chat_reply" and not n["read"] for n in b_notifs_after.data["data"])
+        )

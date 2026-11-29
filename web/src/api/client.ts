@@ -661,6 +661,11 @@ export const api = {
         messages: ApiStoreChatMessage[];
       }>;
     }>('/api/v1/me/chats'),
+  markBuyerChatRead: (threadKey: string) =>
+    apiRequest<{ data: { read: boolean } }>(
+      `/api/v1/me/chats/${encodeURIComponent(threadKey)}/read`,
+      { method: 'POST' }
+    ),
   getMyStoreChats: () =>
     apiRequest<{
       data: Array<{

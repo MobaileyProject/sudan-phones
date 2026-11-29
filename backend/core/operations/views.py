@@ -484,6 +484,22 @@ class BuyerChatsView(DomainView):
         )
 
 
+class BuyerChatReadView(DomainView):
+    permission_classes = [AllowAny]
+
+    @contract("API-116", "P5", response=ReadFlagResponse, auth=[])
+    def post(self, request, thread_key):
+        return Response(
+            ReadFlagResponse(
+                {
+                    "data": engagement.mark_buyer_chat_read(
+                        request.user, thread_key, _visitor_id(request)
+                    )
+                }
+            ).data
+        )
+
+
 class StoreMessagesView(DomainView):
     permission_classes = [AllowAny]
 

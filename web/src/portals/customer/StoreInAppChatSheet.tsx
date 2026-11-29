@@ -47,13 +47,23 @@ export function StoreInAppChatSheet({
   store,
   onClose,
   onSwitchToExternalContact,
+  onMessagesChanged,
 }: {
   listing: Listing | null;
   store: Store | null;
   onClose: () => void;
   onSwitchToExternalContact?: (listing: Listing | null, store: Store) => void;
+  onMessagesChanged?: () => void;
 }) {
-  const { lang, me, session, pushToast } = usePrototype();
+  const {
+    lang,
+    me,
+    session,
+    pushToast,
+    chatThreads,
+    markChatThreadRead,
+    refreshMessagingAndNotifications,
+  } = usePrototype();
   const [messages, setMessages] = useState<ApiStoreChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -63,6 +73,10 @@ export function StoreInAppChatSheet({
   const [showContactFields, setShowContactFields] = useState(false);
   const [attachedListing, setAttachedListing] = useState<Listing | null>(listing);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const sendingRef = useRef(false);
+  sendingRef.current = sending;
+  const onMessagesChangedRef = useRef(onMessagesChanged);
+  onMessagesChangedRef.current = onMessagesChanged;
 
   useEffect(() => {
     setAttachedListing(listing);
@@ -80,11 +94,18 @@ export function StoreInAppChatSheet({
     let active = true;
     setMessages([]);
     setLoading(true);
+    const syncStoreThreadRead = () => {
+      const matching = chatThreads.find((t) => t.store_id === Number(store.id));
+      if (matching && matching.unread_count > 0) {
+        markChatThreadRead('buyer', matching.thread_key);
+      }
+    };
     api
       .getStoreMessages(store.id)
       .then((res) => {
         if (!active) return;
         setMessages(res.data || []);
+        syncStoreThreadRead();
       })
       .catch(() => {
         if (active) setMessages([]);
@@ -92,8 +113,31 @@ export function StoreInAppChatSheet({
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    const intervalId = window.setInterval(() => {
+      if (!active || sendingRef.current || document.visibilityState !== 'visible') return;
+      api
+        .getStoreMessages(store.id)
+        .then((res) => {
+          if (!active || sendingRef.current) return;
+          const next = res.data || [];
+          setMessages((prev) => {
+            const prevLast = prev[prev.length - 1]?.id;
+            const nextLast = next[next.length - 1]?.id;
+            if (prev.length === next.length && prevLast === nextLast) {
+              return prev;
+            }
+            syncStoreThreadRead();
+            onMessagesChangedRef.current?.();
+            return next;
+          });
+        })
+        .catch(() => {});
+    }, 2500);
+
     return () => {
       active = false;
+      window.clearInterval(intervalId);
     };
   }, [store?.id]);
 
@@ -186,6 +230,8 @@ export function StoreInAppChatSheet({
       const updated = res.data?.messages || [];
       setMessages(updated);
       setAttachedListing(null);
+      await refreshMessagingAndNotifications();
+      onMessagesChangedRef.current?.();
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       pushToast('error', {

@@ -14,22 +14,9 @@ import {
 import { api, ApiStoreChatMessage } from '../api/client';
 import { formatSdg } from '../i18n/translations';
 import { usePrototype } from '../store/PrototypeContext';
+import { LiveChatThread } from '../types';
 
-export interface UnifiedChatThread {
-  thread_key: string;
-  store_id: number;
-  store_name?: string;
-  store_phone?: string;
-  customer_name: string;
-  customer_phone: string;
-  listing_id?: number | null;
-  listing_title?: string;
-  listing_price_sdg?: number;
-  unread_count: number;
-  last_message_at: string;
-  last_message_text: string;
-  messages: ApiStoreChatMessage[];
-}
+export type UnifiedChatThread = LiveChatThread;
 
 function formatTime(iso: string, lang: 'ar' | 'en'): string {
   try {
@@ -65,41 +52,75 @@ export function UnifiedMessagesView({
   onNotificationsChanged?: () => void;
   embeddedInCustomerApp?: boolean;
 }) {
-  const { lang, pushToast } = usePrototype();
-  const [threads, setThreads] = useState<UnifiedChatThread[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    lang,
+    pushToast,
+    chatThreads,
+    setChatThreads,
+    chatThreadsLoaded,
+    refreshMessagingAndNotifications,
+    markChatThreadRead,
+    setActiveOpenThreadKey,
+  } = usePrototype();
+  const [refreshing, setRefreshing] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [sending, setSending] = useState(false);
   const endRef = useRef<HTMLDivElement | null>(null);
   const onUnreadCountChangeRef = useRef(onUnreadCountChange);
   onUnreadCountChangeRef.current = onUnreadCountChange;
-  const hasLoadedRef = useRef(false);
+
+  const threads = chatThreads;
+  const loading = !chatThreadsLoaded || refreshing;
 
   useEffect(() => {
-    if (!hasLoadedRef.current) return;
+    if (!chatThreadsLoaded) return;
     const totalUnread = threads.reduce((acc, t) => acc + (t.unread_count || 0), 0);
     onUnreadCountChangeRef.current?.(totalUnread);
-  }, [threads]);
+  }, [threads, chatThreadsLoaded]);
 
   const loadThreads = async () => {
-    setLoading(true);
+    setRefreshing(true);
     try {
-      const res =
-        mode === 'merchant' ? await api.getMyStoreChats() : await api.getMyBuyerChats();
-      const list = res.data || [];
-      hasLoadedRef.current = true;
-      setThreads(list);
-    } catch {
-      // Keep existing threads if transient error
+      await refreshMessagingAndNotifications();
     } finally {
-      setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    loadThreads();
-  }, [mode]);
+    refreshMessagingAndNotifications();
+    return () => {
+      setActiveOpenThreadKey(null);
+    };
+  }, [mode, refreshMessagingAndNotifications, setActiveOpenThreadKey]);
+
+  const activeThread = activeKey
+    ? threads.find((t) => t.thread_key === activeKey) || null
+    : null;
+
+  useEffect(() => {
+    setActiveOpenThreadKey(activeKey);
+  }, [activeKey, setActiveOpenThreadKey]);
+
+  useEffect(() => {
+    if (activeThread) {
+      endRef.current?.scrollIntoView({ behavior: 'smooth' });
+      if (activeThread.unread_count > 0) {
+        markChatThreadRead(mode, activeThread.thread_key);
+      }
+    }
+  }, [activeThread?.messages.length, activeKey, activeThread?.unread_count, mode, markChatThreadRead]);
+
+  const handleOpenThread = async (threadKey: string) => {
+    setActiveKey(threadKey);
+    setActiveOpenThreadKey(threadKey);
+    const target = threads.find((t) => t.thread_key === threadKey);
+    if (target && target.unread_count > 0) {
+      await markChatThreadRead(mode, threadKey);
+      onNotificationsChanged?.();
+    }
+  };
 
   // If opened directly from a notification, open that exact person's thread
   useEffect(() => {
@@ -107,44 +128,14 @@ export function UnifiedMessagesView({
     if (threads.some((t) => t.thread_key === initialThreadKey)) {
       handleOpenThread(initialThreadKey);
       onInitialThreadConsumed?.();
-    } else if (!loading) {
-      // Try refreshing once in case a brand-new message arrived
-      loadThreads().then(() => {
+    } else if (chatThreadsLoaded) {
+      refreshMessagingAndNotifications().then(() => {
         setActiveKey(initialThreadKey);
+        setActiveOpenThreadKey(initialThreadKey);
         onInitialThreadConsumed?.();
       });
     }
-  }, [initialThreadKey, threads.length, loading]);
-
-  const activeThread = activeKey
-    ? threads.find((t) => t.thread_key === activeKey) || null
-    : null;
-
-  useEffect(() => {
-    if (activeThread) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [activeThread?.messages.length, activeKey]);
-
-  const handleOpenThread = async (threadKey: string) => {
-    setActiveKey(threadKey);
-    if (mode === 'merchant') {
-      const target = threads.find((t) => t.thread_key === threadKey);
-      if (target && target.unread_count > 0) {
-        setThreads((prev) =>
-          prev.map((t) =>
-            t.thread_key === threadKey ? { ...t, unread_count: 0 } : t
-          )
-        );
-        try {
-          await api.markStoreChatRead(threadKey);
-          onNotificationsChanged?.();
-        } catch {
-          // ignore
-        }
-      }
-    }
-  };
+  }, [initialThreadKey, threads.length, chatThreadsLoaded]);
 
   const quickReplies =
     mode === 'merchant'
@@ -179,14 +170,14 @@ export function UnifiedMessagesView({
             text,
             listing_id: activeThread.listing_id ?? undefined,
             listing_title: activeThread.listing_title,
-            listing_price_sdg: activeThread.listing_price_sdg,
+            listing_price_sdg: activeThread.listing_price_sdg ?? undefined,
           },
           lang
         );
         updatedMsgs = res.data?.messages || [];
       }
 
-      setThreads((prev) =>
+      setChatThreads((prev) =>
         prev.map((t) =>
           t.thread_key === activeThread.thread_key
             ? {
@@ -199,6 +190,7 @@ export function UnifiedMessagesView({
             : t
         )
       );
+      await refreshMessagingAndNotifications();
       onNotificationsChanged?.();
     } catch (err: any) {
       pushToast('error', {

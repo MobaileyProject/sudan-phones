@@ -126,6 +126,15 @@ export function CustomerApp() {
     logoutSession,
     isLoadingLive,
     activeOpenAds,
+    notifications,
+    unreadNotificationsCount,
+    priceAlerts,
+    setPriceAlerts,
+    messagesUnreadCount,
+    markAllNotificationsRead,
+    refreshMessagingAndNotifications,
+    openMessagesRequest,
+    clearOpenMessagesRequest,
   } = usePrototype();
 
   const discoveryListings =
@@ -212,72 +221,24 @@ export function CustomerApp() {
   const [compareTrayIds, setCompareTrayIds] = useState<string[]>([]);
   const [storesViewMode, setStoresViewMode] = useState<'list' | 'map'>('list');
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [notifications, setNotifications] = useState<CustomerNotification[]>([]);
-  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
-  const [messagesUnreadCount, setMessagesUnreadCount] = useState<number>(0);
   const [pendingMessageThreadKey, setPendingMessageThreadKey] = useState<string | null>(null);
 
   const isMerchantAccount = Boolean(
     session.authenticated && (session.merchant || session.role === 'merchant')
   );
 
-  const refreshNotificationsAndMessages = async () => {
-    try {
-      const [notifsRes, alertsRes, chatsRes] = await Promise.all([
-        api.getNotifications().catch(() => ({ data: [] })),
-        api.getPriceAlerts().catch(() => ({ data: [] })),
-        isMerchantAccount
-          ? api.getMyStoreChats().catch(() => ({ data: [] }))
-          : Promise.resolve({ data: [] }),
-      ]);
-      const mappedNotifs: CustomerNotification[] = (notifsRes.data || []).map((n: any) => ({
-        id: String(n.id),
-        type: n.type || 'system',
-        titleAr: n.title_ar || n.titleAr || '',
-        titleEn: n.title_en || n.titleEn || '',
-        bodyAr: n.body_ar || n.bodyAr || '',
-        bodyEn: n.body_en || n.bodyEn || '',
-        listingId: n.listing_id != null ? String(n.listing_id) : undefined,
-        storeId: n.store_id != null ? String(n.store_id) : undefined,
-        threadKey: n.thread_key ? String(n.thread_key) : undefined,
-        read: Boolean(n.read),
-        createdAt: n.created_at || new Date().toISOString(),
-      }));
-      const mappedAlerts: PriceAlert[] = (alertsRes.data || []).map((a: any) => ({
-        id: String(a.id),
-        listingId: String(a.listing_id),
-        model: a.model || a.model_title || '',
-        targetPriceSdg: a.target_price_sdg != null ? Number(a.target_price_sdg) : null,
-        initialPriceSdg: Number(a.initial_price_sdg ?? a.current_price_sdg ?? 0),
-        createdAt: a.created_at || new Date().toISOString(),
-      }));
-      setNotifications(mappedNotifs);
-      setPriceAlerts(mappedAlerts);
-      if (isMerchantAccount) {
-        const unread = (chatsRes.data || []).reduce(
-          (sum: number, t: any) => sum + Number(t.unread_count || 0),
-          0
-        );
-        setMessagesUnreadCount(unread);
-      } else {
-        const unreadChatNotifs = mappedNotifs.filter(
-          (n) => !n.read && n.type === 'chat_reply'
-        ).length;
-        setMessagesUnreadCount(unreadChatNotifs);
-      }
-    } catch {
-      // ignore transient refresh failure
-    }
-  };
-
   useEffect(() => {
-    refreshNotificationsAndMessages();
-  }, [session.authenticated, session.user_id, isMerchantAccount]);
-
-  const unreadNotificationsCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications]
-  );
+    if (!openMessagesRequest) return;
+    setEntryScreen(null);
+    setNotificationsOpen(false);
+    setChatTarget({ listing: null, store: null });
+    setContactTarget({ listing: null, store: null });
+    setSubScreen({ kind: 'none' });
+    setHistoryStack([]);
+    setTab('messages');
+    setPendingMessageThreadKey(openMessagesRequest.threadKey);
+    clearOpenMessagesRequest();
+  }, [openMessagesRequest, clearOpenMessagesRequest]);
 
   const recordRecentSearch = (query: string) => {
     setRecentSearches((prev) => {
@@ -364,12 +325,7 @@ export function CustomerApp() {
   };
 
   const handleMarkAllNotificationsRead = async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    try {
-      await api.markNotificationsRead();
-    } catch {
-      // ignore
-    }
+    await markAllNotificationsRead();
   };
 
   const handleDeletePriceAlert = async (alertId: string) => {
@@ -1931,8 +1887,7 @@ export function CustomerApp() {
               mode={isMerchantAccount ? 'merchant' : 'buyer'}
               initialThreadKey={pendingMessageThreadKey}
               onInitialThreadConsumed={() => setPendingMessageThreadKey(null)}
-              onUnreadCountChange={(count) => setMessagesUnreadCount(count)}
-              onNotificationsChanged={refreshNotificationsAndMessages}
+              onNotificationsChanged={refreshMessagingAndNotifications}
               embeddedInCustomerApp
             />
           </div>
@@ -2126,6 +2081,7 @@ export function CustomerApp() {
           store={chatTarget.store}
           onClose={() => setChatTarget({ listing: null, store: null })}
           onSwitchToExternalContact={(listing, store) => setContactTarget({ listing, store })}
+          onMessagesChanged={refreshMessagingAndNotifications}
         />
       </div>
     </div>

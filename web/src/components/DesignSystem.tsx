@@ -5,6 +5,7 @@ import {
   Clock,
   ImageOff,
   Info,
+  MessageSquare,
   PauseCircle,
   RefreshCw,
   ShieldCheck,
@@ -649,6 +650,65 @@ export function ToastContainer() {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Top Incoming Message Notification Banner (clickable to open the conversation)
+ */
+export function TopMessageNotificationBanner() {
+  const {
+    topMessageAlert,
+    dismissTopMessageAlert,
+    requestOpenMessages,
+    lang,
+  } = usePrototype();
+
+  if (!topMessageAlert) return null;
+
+  const title = lang === 'ar' ? topMessageAlert.titleAr : topMessageAlert.titleEn;
+  const body = lang === 'ar' ? topMessageAlert.bodyAr : topMessageAlert.bodyEn;
+
+  return (
+    <div
+      dir={lang === 'ar' ? 'rtl' : 'ltr'}
+      className="fixed top-[max(0.75rem,env(safe-area-inset-top))] inset-x-3 z-[95] flex justify-center pointer-events-none"
+    >
+      <div
+        role="alert"
+        aria-live="polite"
+        onClick={() => {
+          const tKey = topMessageAlert.threadKey;
+          dismissTopMessageAlert();
+          requestOpenMessages(tKey);
+        }}
+        className="pointer-events-auto w-full max-w-md cursor-pointer rounded-2xl bg-[#10281E]/95 backdrop-blur-md text-white border border-emerald-400/35 shadow-2xl px-3.5 py-3 flex items-center gap-3 transition-transform active:scale-[0.99]"
+      >
+        <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+          <MessageSquare className="w-5 h-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold text-emerald-200 truncate">{title}</p>
+          {body && (
+            <p className="text-xs text-white/90 truncate mt-0.5">{body}</p>
+          )}
+        </div>
+        <span className="h-8 px-2.5 rounded-lg bg-[#0F6B5D] text-white text-[11px] font-bold inline-flex items-center shrink-0">
+          {lang === 'ar' ? 'فتح' : 'Open'}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            dismissTopMessageAlert();
+          }}
+          aria-label={lang === 'ar' ? 'إغلاق التنبيه' : 'Dismiss alert'}
+          className="w-7 h-7 rounded-lg text-white/70 hover:text-white hover:bg-white/10 inline-flex items-center justify-center shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
     </div>
   );
 }

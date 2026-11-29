@@ -5,7 +5,7 @@ import { PrototypeProvider, usePrototype } from './store/PrototypeContext';
 import { CustomerApp } from './portals/customer/CustomerApp';
 import { MerchantPortal } from './portals/merchant/MerchantPortal';
 import { AdminPortal } from './portals/admin/AdminPortal';
-import { ToastContainer } from './components/DesignSystem';
+import { ToastContainer, TopMessageNotificationBanner } from './components/DesignSystem';
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -231,6 +231,7 @@ function ProductionShell() {
   return (
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <div className="flex-1">{renderSurface()}</div>
+      <TopMessageNotificationBanner />
       <ToastContainer />
     </div>
   );

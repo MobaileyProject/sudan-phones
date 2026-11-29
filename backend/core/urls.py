@@ -91,6 +91,10 @@ urlpatterns += [
     path("me/notifications", operations.NotificationsView.as_view()),
     path("me/notifications/read", operations.NotificationsReadView.as_view()),
     path("me/chats", operations.BuyerChatsView.as_view()),
+    path(
+        "me/chats/<str:thread_key>/read",
+        operations.BuyerChatReadView.as_view(),
+    ),
     path("stores/me/chats", operations.MerchantChatsView.as_view()),
     path(
         "stores/me/chats/<str:thread_key>/reply",

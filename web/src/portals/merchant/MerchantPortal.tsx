@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   BarChart3,
+  Bell,
   CheckCircle2,
   Clock,
   Copy,
@@ -122,6 +123,12 @@ export function MerchantPortal() {
     setPortal,
     setCustomerDeepLinkListingId,
     pushToast,
+    messagesUnreadCount,
+    notifications,
+    unreadNotificationsCount,
+    markAllNotificationsRead,
+    openMessagesRequest,
+    clearOpenMessagesRequest,
   } = usePrototype();
 
   const [section, setSection] = useState<MerchantSection>(() =>
@@ -167,7 +174,8 @@ export function MerchantPortal() {
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [togglingStatusId, setTogglingStatusId] = useState<string | null>(null);
   const [adRequestOpen, setAdRequestOpen] = useState(false);
-  const [inboxUnread, setInboxUnread] = useState<number>(0);
+  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+  const [pendingInboxThreadKey, setPendingInboxThreadKey] = useState<string | null>(null);
   const [quickUsdRate, setQuickUsdRate] = useState<string>('2700');
   const [quickUsdBusy, setQuickUsdBusy] = useState(false);
   const [qrSharedDone, setQrSharedDone] = useState(false);
@@ -203,25 +211,17 @@ export function MerchantPortal() {
     }
   }, [session.authenticated]);
 
+  const inboxUnread = messagesUnreadCount;
+
   React.useEffect(() => {
-    if (!session.authenticated || session.role !== 'merchant') {
-      setInboxUnread(0);
-      return;
+    if (!openMessagesRequest) return;
+    setSection('inbox');
+    if (openMessagesRequest.threadKey) {
+      setPendingInboxThreadKey(openMessagesRequest.threadKey);
     }
-    let active = true;
-    api
-      .getMyStoreChats()
-      .then((res) => {
-        if (!active) return;
-        const threads = res.data || [];
-        const total = threads.reduce((acc: number, t: any) => acc + Number(t.unread_count || 0), 0);
-        setInboxUnread(total);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [session.authenticated, session.role, activeMerchantStore.id]);
+    setNotifPopoverOpen(false);
+    clearOpenMessagesRequest();
+  }, [openMessagesRequest, clearOpenMessagesRequest]);
 
   React.useEffect(() => {
     const storeChanged = hydratedStoreIdRef.current !== activeMerchantStore.id;
@@ -791,9 +791,88 @@ export function MerchantPortal() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotifPopoverOpen((o) => !o)}
+                aria-label={lang === 'ar' ? 'الإشعارات' : 'Notifications'}
+                title={lang === 'ar' ? 'الإشعارات' : 'Notifications'}
+                className={`relative h-9 w-9 rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
+                  notifPopoverOpen
+                    ? 'border-[#0F6B5D] bg-teal-50 text-[#0F6B5D]'
+                    : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-1 -end-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#0F6B5D] text-white text-[9px] font-bold font-mono-num flex items-center justify-center ring-2 ring-white">
+                    {unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+              {notifPopoverOpen && (
+                <div className="absolute end-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white border border-slate-200 shadow-xl z-40 overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      {lang === 'ar' ? 'إشعارات المتجر' : 'Store Notifications'}
+                    </span>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => markAllNotificationsRead()}
+                        className="text-[11px] font-semibold text-[#0F6B5D] hover:underline"
+                      >
+                        {lang === 'ar' ? 'قراءة الكل' : 'Mark read'}
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
+                    {notifications.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-slate-500">
+                        {lang === 'ar' ? 'لا توجد إشعارات جديدة حالياً.' : 'No notifications yet.'}
+                      </p>
+                    ) : (
+                      notifications.slice(0, 12).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            setNotifPopoverOpen(false);
+                            if (n.type === 'new_message' || n.type === 'chat_reply') {
+                              setSection('inbox');
+                              if (n.threadKey) setPendingInboxThreadKey(n.threadKey);
+                            }
+                          }}
+                          className={`w-full px-3.5 py-2.5 text-start hover:bg-slate-50 transition-colors ${
+                            !n.read ? 'bg-teal-50/50' : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-slate-900 truncate">
+                              {lang === 'ar' ? n.titleAr : n.titleEn}
+                            </p>
+                            {!n.read && (
+                              <span className="w-2 h-2 rounded-full bg-[#0F6B5D] shrink-0" />
+                            )}
+                          </div>
+                          {(n.bodyAr || n.bodyEn) && (
+                            <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">
+                              {lang === 'ar' ? n.bodyAr : n.bodyEn}
+                            </p>
+                          )}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               type="button"
-              onClick={() => setSection('inbox')}
+              onClick={() => {
+                setNotifPopoverOpen(false);
+                setSection('inbox');
+              }}
               aria-label={lang === 'ar' ? 'رسائل العملاء' : 'Customer Messages'}
               title={lang === 'ar' ? 'رسائل العملاء' : 'Customer Messages'}
               className={`relative h-9 w-9 rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
@@ -866,7 +945,10 @@ export function MerchantPortal() {
           )}
 
           {section === 'inbox' && (
-            <MerchantInboxPanel onUnreadCountChange={setInboxUnread} />
+            <MerchantInboxPanel
+              initialThreadKey={pendingInboxThreadKey}
+              onInitialThreadConsumed={() => setPendingInboxThreadKey(null)}
+            />
           )}
 
           {/* M-05: MERCHANT DASHBOARD */}
