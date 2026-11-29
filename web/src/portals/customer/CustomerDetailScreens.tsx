@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   AlertTriangle,
@@ -21,6 +21,7 @@ import {
   Heart,
   Info,
   LogOut,
+  Mail,
   MapPin,
   Maximize2,
   MessageCircle,
@@ -1790,8 +1791,8 @@ export function CustomerAccountSettings({
   onSignIn,
   onBack,
 }: {
-  user: { name: string; phone: string } | null;
-  onUpdateUser: (next: { name: string; phone: string }) => void;
+  user: { name: string; phone: string; email?: string } | null;
+  onUpdateUser: (next: { name: string; phone: string; email?: string }) => void;
   onOpenCitySheet: () => void;
   onSignOut: () => void;
   onSignIn?: () => void;
@@ -1805,19 +1806,42 @@ export function CustomerAccountSettings({
     updateSim,
     pushToast,
     session,
+    me,
     setPortal,
     updateMeProfile,
   } = usePrototype();
+  const safeUserPhone =
+    user?.phone && !user.phone.includes('@')
+      ? user.phone
+      : me?.phone && !me.phone.includes('@')
+        ? me.phone
+        : '';
+  const displayEmail =
+    (user?.email && user.email.includes('@') ? user.email : '') ||
+    (me?.email && me.email.includes('@') ? me.email : '') ||
+    (user?.phone && user.phone.includes('@') ? user.phone : '');
+
   const [nameInput, setNameInput] = useState(user?.name || '');
-  const [phoneInput, setPhoneInput] = useState((user?.phone || '').replace(/^\+249\s*/, ''));
+  const [phoneInput, setPhoneInput] = useState(safeUserPhone.replace(/^\+249\s*/, ''));
+
+  useEffect(() => {
+    setNameInput(user?.name || me?.name || '');
+    setPhoneInput(safeUserPhone.replace(/^\+249\s*/, ''));
+  }, [user?.name, me?.name, safeUserPhone]);
 
   const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft;
   const ForwardChevron = lang === 'ar' ? ChevronLeft : ChevronRight;
 
   const trimmedName = nameInput.trim();
   const trimmedPhone = phoneInput.trim();
-  const formattedPhone = trimmedPhone.startsWith('+249') ? trimmedPhone : `+249 ${trimmedPhone}`;
-  const isDirty = Boolean(user && (trimmedName !== user.name || formattedPhone !== user.phone));
+  const formattedPhone = trimmedPhone
+    ? trimmedPhone.startsWith('+249')
+      ? trimmedPhone
+      : `+249 ${trimmedPhone}`
+    : '';
+  const isDirty = Boolean(
+    user && (trimmedName !== user.name || formattedPhone !== safeUserPhone)
+  );
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1834,7 +1858,7 @@ export function CustomerAccountSettings({
         preferred_city: selectedCity === 'all' ? '' : selectedCity,
         preferred_locale: lang,
       });
-      onUpdateUser({ name: trimmedName, phone: formattedPhone });
+      onUpdateUser({ name: trimmedName, phone: formattedPhone, email: displayEmail });
       pushToast('success', {
         ar: 'تم حفظ إعدادات الحساب على الخادم بنجاح',
         en: 'Account settings saved to server',
@@ -1874,7 +1898,16 @@ export function CustomerAccountSettings({
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-[15px] font-bold text-[#163926] truncate">{user.name}</p>
-              <LtrValue className="text-xs text-[#376049] font-medium mt-0.5">{user.phone}</LtrValue>
+              {safeUserPhone && (
+                <LtrValue className="text-xs text-[#376049] font-medium mt-0.5 block">
+                  {safeUserPhone}
+                </LtrValue>
+              )}
+              {displayEmail && (
+                <LtrValue className="text-xs text-[#376049] font-medium mt-0.5 block truncate">
+                  {displayEmail}
+                </LtrValue>
+              )}
               <p className="text-[11px] text-[#245A3D] font-semibold mt-1">
                 {lang === 'ar' ? 'حساب مسجّل · دخول نشط' : 'Signed-in account · Active session'}
               </p>
@@ -1970,6 +2003,33 @@ export function CustomerAccountSettings({
             />
           </div>
 
+          {displayEmail && (
+            <div>
+              <label
+                htmlFor="account-settings-email"
+                className="block text-[11.5px] font-semibold text-[#566E61] mb-1.5"
+              >
+                {lang === 'ar' ? 'البريد الإلكتروني' : 'Email Address'}
+              </label>
+              <div
+                className="flex items-center gap-2.5 h-11 px-3.5 rounded-[18px] clay-inset text-xs text-[#172B20]"
+                dir="ltr"
+              >
+                <Mail className="w-4 h-4 text-[#245A3D] shrink-0" />
+                <input
+                  id="account-settings-email"
+                  type="email"
+                  readOnly
+                  value={displayEmail}
+                  className="flex-1 min-w-0 bg-transparent text-xs font-medium text-[#172B20] focus:outline-none"
+                />
+                {me?.email_verified && (
+                  <CheckCircle2 className="w-4 h-4 text-[#0F6B5D] shrink-0" />
+                )}
+              </div>
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="account-settings-phone"
@@ -1989,7 +2049,8 @@ export function CustomerAccountSettings({
                 type="tel"
                 value={phoneInput}
                 onChange={(e) => setPhoneInput(e.target.value)}
-                className="flex-1 px-3 py-3 bg-transparent text-xs text-[#172B20] font-mono-num focus:outline-none"
+                placeholder={lang === 'ar' ? 'لم يتم إضافة رقم هاتف' : 'Not added yet'}
+                className="flex-1 px-3 py-3 bg-transparent text-xs text-[#172B20] font-mono-num placeholder:text-[#7D9186] focus:outline-none"
               />
             </div>
           </div>

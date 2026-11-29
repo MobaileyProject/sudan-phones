@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import check_password, make_password
 from django.db import transaction, IntegrityError
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.module_loading import import_string
 from core.common.domain import DomainError, require, require_actor
@@ -104,6 +105,49 @@ def consume_otp(user, purpose, channel, code):
     return valid
 
 
+def _canonical_email(email: str) -> str:
+    cleaned = (email or "").strip().lower()
+    if "@" not in cleaned:
+        return cleaned
+    local, domain = cleaned.rsplit("@", 1)
+    if domain in ("gmail.com", "googlemail.com"):
+        local = local.split("+", 1)[0].replace(".", "")
+        domain = "gmail.com"
+    return f"{local}@{domain}"
+
+
+def _email_already_registered(raw_email: str, exclude_user_id=None) -> bool:
+    email = (raw_email or "").strip().lower()
+    if not email:
+        return False
+    acct_qs = Account.objects.filter(
+        Q(email_verified=True) | ~Q(google_sub="")
+    )
+    su_qs = get_user_model().objects.filter(is_superuser=True)
+    if exclude_user_id is not None:
+        acct_qs = acct_qs.exclude(user_id=exclude_user_id)
+        su_qs = su_qs.exclude(pk=exclude_user_id)
+    if acct_qs.filter(user__email__iexact=email).exists() or su_qs.filter(
+        email__iexact=email
+    ).exists():
+        return True
+    canonical = _canonical_email(email)
+    if canonical.endswith("@gmail.com"):
+        existing_gmails = list(
+            acct_qs.filter(
+                Q(user__email__iendswith="@gmail.com")
+                | Q(user__email__iendswith="@googlemail.com")
+            ).values_list("user__email", flat=True)
+        ) + list(
+            su_qs.filter(
+                Q(email__iendswith="@gmail.com") | Q(email__iendswith="@googlemail.com")
+            ).values_list("email", flat=True)
+        )
+        if any(_canonical_email(e) == canonical for e in existing_gmails):
+            return True
+    return False
+
+
 @transaction.atomic
 def register(data, merchant=False):
     # An unproved claim never reserves a phone or inherits another claimant's identity.
@@ -115,13 +159,19 @@ def register(data, merchant=False):
         "ACCOUNT_UNAVAILABLE",
         409,
     )
+    email = (data.get("email") or "").strip().lower()
+    require(
+        not _email_already_registered(email),
+        "EMAIL_ALREADY_REGISTERED",
+        409,
+    )
     try:
         with transaction.atomic():
             user = get_user_model().objects.create_user(
                 username="pending-" + secrets.token_hex(16),
                 password=data["password"],
                 first_name=data["name"],
-                email=data.get("email", ""),
+                email=email,
             )
             Account.objects.create(user=user, phone=data["phone"], is_merchant=merchant)
     except IntegrityError:
@@ -283,6 +333,12 @@ def verify(actor, data):
             return
         valid = consume_otp(user, "verify", data["channel"], data["code"])
         if valid:
+            if data["channel"] == "email":
+                require(
+                    not _email_already_registered(user.email, exclude_user_id=user.pk),
+                    "EMAIL_ALREADY_REGISTERED",
+                    409,
+                )
             account = Account.objects.select_for_update().get(user=user)
             setattr(
                 account,

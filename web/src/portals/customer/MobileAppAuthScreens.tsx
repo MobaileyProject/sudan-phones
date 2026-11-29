@@ -311,6 +311,7 @@ export function MobileAppAuthScreens({
   onEnterAppSignedIn: (profile: {
     name: string;
     phone: string;
+    email?: string;
     accountType: 'customer' | 'merchant';
   }) => void;
   onOpenCitySheet: () => void;
@@ -707,7 +708,8 @@ export function MobileAppAuthScreens({
       });
       onEnterAppSignedIn({
         name: fullName.trim() || (loginMethod === 'email' ? loginEmail.trim() : `${effectiveDialCode} ${phoneDigits}`),
-        phone: loginMethod === 'email' ? loginEmail.trim() : `${effectiveDialCode} ${phoneDigits}`,
+        phone: loginMethod === 'email' ? '' : `${effectiveDialCode} ${phoneDigits}`,
+        email: loginMethod === 'email' ? loginEmail.trim() : undefined,
         accountType: sess.merchant ? 'merchant' : 'customer',
       });
     } catch (err: any) {
@@ -790,6 +792,7 @@ export function MobileAppAuthScreens({
         phone: cleanNum,
         password: regPassword,
         name: trimmedOwner,
+        email: otpEmail.trim() || undefined,
         channel: 'whatsapp',
       });
 
@@ -820,7 +823,10 @@ export function MobileAppAuthScreens({
       const msg =
         err?.message ||
         (lang === 'ar' ? 'تعذر إرسال طلب تسجيل المتجر.' : 'Could not submit store registration.');
-      setValidationError('phone', msg);
+      setValidationError(err?.code === 'EMAIL_ALREADY_REGISTERED' ? 'email' : 'phone', msg);
+      if (err?.code === 'EMAIL_ALREADY_REGISTERED') {
+        pushToast('error', { ar: msg, en: msg });
+      }
     } finally {
       setLoadingMode(null);
     }
@@ -929,7 +935,16 @@ export function MobileAppAuthScreens({
       const msg =
         err?.message ||
         (lang === 'ar' ? 'تعذر إرسال رمز التحقق، تأكد من البيانات.' : 'Could not send verification code.');
-      setValidationError(channel === 'email' && origin !== 'recovery' ? 'email' : 'phone', msg);
+      const targetField =
+        err?.code === 'EMAIL_ALREADY_REGISTERED'
+          ? 'email'
+          : channel === 'email' && origin !== 'recovery'
+            ? 'email'
+            : 'phone';
+      setValidationError(targetField, msg);
+      if (err?.code === 'EMAIL_ALREADY_REGISTERED') {
+        pushToast('error', { ar: msg, en: msg });
+      }
     } finally {
       setLoadingMode(null);
     }
@@ -968,7 +983,7 @@ export function MobileAppAuthScreens({
         profile.givenName ||
         profile.email ||
         (lang === 'ar' ? 'مستخدم جوجل' : 'Google User');
-      if (accountType === 'merchant' || sess.merchant || sess.role === 'merchant') {
+      if (sess.merchant || sess.role === 'merchant') {
         pushToast('success', {
           ar: 'تم تسجيل الدخول عبر جوجل — جاري فتح بوابة التاجر.',
           en: 'Signed in with Google — opening Merchant Portal.',
@@ -982,7 +997,8 @@ export function MobileAppAuthScreens({
       });
       onEnterAppSignedIn({
         name: displayName,
-        phone: profile.email || '',
+        phone: '',
+        email: profile.email || '',
         accountType: 'customer',
       });
     } catch (err: any) {
@@ -1523,6 +1539,36 @@ export function MobileAppAuthScreens({
                   <span>{tText(AUTH_COPY.signInCta, lang)}</span>
                 </AuthPrimaryButton>
 
+                {/* Google Sign-In Option */}
+                <div className="space-y-2.5 pt-0.5">
+                  <div className="flex items-center gap-3" role="separator">
+                    <div className="auth-hairline-divider flex-1" />
+                    <span className="text-[12px] leading-[16px] text-[var(--text-secondary)] whitespace-nowrap">
+                      {tText(AUTH_COPY.orContinueWith, lang)}
+                    </span>
+                    <div className="auth-hairline-divider flex-1" />
+                  </div>
+
+                  <motion.button
+                    id="auth-signin-google"
+                    type="button"
+                    whileTap={{ scale: 0.985 }}
+                    disabled={loadingMode !== null}
+                    onClick={handleGoogleContinue}
+                    aria-label={tText(AUTH_COPY.continueGoogle, lang)}
+                    className="auth-focus-ring w-full min-h-[48px] px-4 rounded-full bg-[var(--social-bg)] hover:bg-[var(--field-hover)] border border-[var(--social-border)] hover:border-[var(--brand)] text-[var(--heading)] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2.5 shadow-xs transition-colors disabled:opacity-50"
+                  >
+                    {loadingMode === 'google' ? (
+                      <RefreshCw className="w-4 h-4 animate-spin text-[var(--brand)]" />
+                    ) : (
+                      <GoogleIcon className="w-5 h-5 shrink-0" />
+                    )}
+                    <span>
+                      {lang === 'ar' ? 'تسجيل الدخول عبر جوجل' : 'Sign in with Google'}
+                    </span>
+                  </motion.button>
+                </div>
+
                 {!isKeyboardOpen && (
                   <footer className="flex flex-col items-center text-center pt-3 mt-1 space-y-3">
                     {/* Soft Tapered Hairline Separator */}
@@ -1740,6 +1786,65 @@ export function MobileAppAuthScreens({
                     carrierLabel={carrierLabel}
                     error={errorField === 'phone' ? formError : undefined}
                   />
+
+                  <AuthInputField
+                    id="auth-reg-email"
+                    label={tText(AUTH_COPY.emailLabel, lang)}
+                    hideLabel
+                    required={accountType === 'customer' && otpChannel === 'email'}
+                    lang={lang}
+                    type="email"
+                    autoComplete="email"
+                    value={otpEmail}
+                    onChange={(next) => {
+                      setOtpEmail(next);
+                      clearError();
+                    }}
+                    placeholder={
+                      accountType === 'customer' && otpChannel === 'email'
+                        ? tText(AUTH_COPY.emailPlaceholder, lang)
+                        : lang === 'ar'
+                          ? 'البريد الإلكتروني (اختياري)'
+                          : 'Email address (optional)'
+                    }
+                    leadingIcon={<Mail className="w-[18px] h-[18px]" />}
+                    error={errorField === 'email' ? formError : undefined}
+                  />
+
+                  {accountType === 'customer' && (
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label={lang === 'ar' ? 'طريقة التحقق' : 'Verification channel'}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpChannel('whatsapp');
+                          clearError();
+                        }}
+                        className={`auth-focus-ring min-h-[42px] px-3 rounded-[14px] border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                          otpChannel === 'whatsapp'
+                            ? 'bg-[var(--success-bg)] border-[var(--brand)] text-[var(--brand)]'
+                            : 'bg-[var(--field)] border-[var(--border)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <WhatsAppIcon className="w-4 h-4 shrink-0" />
+                        <span>{tText(AUTH_COPY.viaWhatsApp, lang)}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpChannel('email');
+                          clearError();
+                        }}
+                        className={`auth-focus-ring min-h-[42px] px-3 rounded-[14px] border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                          otpChannel === 'email'
+                            ? 'bg-[var(--success-bg)] border-[var(--brand)] text-[var(--brand)]'
+                            : 'bg-[var(--field)] border-[var(--border)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <Mail className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>{tText(AUTH_COPY.viaEmail, lang)}</span>
+                      </button>
+                    </div>
+                  )}
 
                   <AuthSelectField
                     id="auth-reg-state"
@@ -2083,7 +2188,7 @@ export function MobileAppAuthScreens({
                     type="submit"
                     lang={lang}
                     disabled={loadingMode !== null}
-                    loading={loadingMode === 'merchant' || loadingMode === 'whatsapp'}
+                    loading={loadingMode === 'merchant' || loadingMode === 'whatsapp' || loadingMode === 'email'}
                   >
                     <span>
                       {accountType === 'merchant'
