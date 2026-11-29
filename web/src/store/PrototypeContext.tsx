@@ -1,4 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import {
   AdAnalyticsMetadata,
   AdminPermission,
@@ -8,11 +9,15 @@ import {
   BilingualText,
   BrandId,
   CityId,
+  CustomerNotification,
   CustomerReport,
   DualApprovalRequest,
+  IncomingMessageBanner,
   Language,
   Listing,
+  LiveChatThread,
   PortalMode,
+  PriceAlert,
   RatingReview,
   RatingSummary,
   ReportReasonId,
@@ -284,6 +289,25 @@ interface PrototypeContextValue {
   setCustomerDeepLinkListingId: (id: string | null) => void;
   customerDeepLinkStoreId: string | null;
   setCustomerDeepLinkStoreId: (id: string | null) => void;
+
+  chatThreads: LiveChatThread[];
+  setChatThreads: React.Dispatch<React.SetStateAction<LiveChatThread[]>>;
+  chatThreadsLoaded: boolean;
+  messagesUnreadCount: number;
+  notifications: CustomerNotification[];
+  unreadNotificationsCount: number;
+  priceAlerts: PriceAlert[];
+  setPriceAlerts: React.Dispatch<React.SetStateAction<PriceAlert[]>>;
+  activeOpenThreadKey: string | null;
+  setActiveOpenThreadKey: (key: string | null) => void;
+  openMessagesRequest: { threadKey: string | null; ts: number } | null;
+  requestOpenMessages: (threadKey?: string | null) => void;
+  clearOpenMessagesRequest: () => void;
+  topMessageAlert: IncomingMessageBanner | null;
+  dismissTopMessageAlert: () => void;
+  refreshMessagingAndNotifications: () => Promise<void>;
+  markChatThreadRead: (mode: 'buyer' | 'merchant', threadKey: string) => Promise<void>;
+  markAllNotificationsRead: () => Promise<void>;
 }
 
 const PrototypeContext = createContext<PrototypeContextValue | null>(null);
@@ -351,6 +375,25 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [reviews, setReviews] = useState<RatingReview[]>([]);
   const [customerReports, setCustomerReports] = useState<CustomerReport[]>([]);
+  const [chatThreads, setChatThreads] = useState<LiveChatThread[]>([]);
+  const [chatThreadsLoaded, setChatThreadsLoaded] = useState<boolean>(false);
+  const [notifications, setNotifications] = useState<CustomerNotification[]>([]);
+  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
+  const [activeOpenThreadKey, setActiveOpenThreadKeyState] = useState<string | null>(null);
+  const [openMessagesRequest, setOpenMessagesRequest] = useState<{ threadKey: string | null; ts: number } | null>(null);
+  const [topMessageAlert, setTopMessageAlert] = useState<IncomingMessageBanner | null>(null);
+
+  const activeOpenThreadKeyRef = useRef<string | null>(null);
+  const setActiveOpenThreadKey = useCallback((key: string | null) => {
+    activeOpenThreadKeyRef.current = key;
+    setActiveOpenThreadKeyState(key);
+  }, []);
+  const pollInFlightRef = useRef<boolean>(false);
+  const lastPollIdentityRef = useRef<string>('');
+  const baselineReadyRef = useRef<boolean>(false);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const lastIncomingMsgIdByThreadRef = useRef<Map<string, string>>(new Map());
+  const alertTimerRef = useRef<number | null>(null);
 
   const [activeMerchantStoreId, setActiveMerchantStoreId] = useState<string>('0');
   const [activeAdminUserId, setActiveAdminUserId] = useState<string>('0');
@@ -766,7 +809,311 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     setAuditLogs([]);
     setDualApprovals([]);
     setSponsoredAds([]);
+    setChatThreads([]);
+    setChatThreadsLoaded(false);
+    setNotifications([]);
+    setPriceAlerts([]);
+    setTopMessageAlert(null);
+    setActiveOpenThreadKey(null);
+  }, [setActiveOpenThreadKey]);
+
+  const dismissTopMessageAlert = useCallback(() => {
+    if (alertTimerRef.current !== null) {
+      window.clearTimeout(alertTimerRef.current);
+      alertTimerRef.current = null;
+    }
+    setTopMessageAlert(null);
   }, []);
+
+  const showTopMessageAlert = useCallback((banner: IncomingMessageBanner) => {
+    if (alertTimerRef.current !== null) {
+      window.clearTimeout(alertTimerRef.current);
+    }
+    setTopMessageAlert(banner);
+    alertTimerRef.current = window.setTimeout(() => {
+      setTopMessageAlert((cur) => (cur?.id === banner.id ? null : cur));
+      alertTimerRef.current = null;
+    }, 7000);
+  }, []);
+
+  const requestOpenMessages = useCallback((threadKey?: string | null) => {
+    setOpenMessagesRequest({ threadKey: threadKey || null, ts: Date.now() });
+  }, []);
+
+  const clearOpenMessagesRequest = useCallback(() => {
+    setOpenMessagesRequest(null);
+  }, []);
+
+  const isMerchantSession = Boolean(
+    session.authenticated && (session.merchant || session.role === 'merchant')
+  );
+  const messagingMode: 'merchant' | 'buyer' = isMerchantSession ? 'merchant' : 'buyer';
+  const pollIdentity = `${session.authenticated}:${session.user_id ?? 'anon'}:${messagingMode}`;
+
+  const simOfflineRef = useRef(sim.offlineMode);
+  simOfflineRef.current = sim.offlineMode;
+
+  const markChatThreadRead = useCallback(
+    async (mode: 'buyer' | 'merchant', threadKey: string) => {
+      if (!threadKey) return;
+      const notifType = mode === 'merchant' ? 'new_message' : 'chat_reply';
+      setChatThreads((prev) =>
+        prev.map((t) => (t.thread_key === threadKey ? { ...t, unread_count: 0 } : t))
+      );
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.threadKey === threadKey && n.type === notifType ? { ...n, read: true } : n
+        )
+      );
+      try {
+        if (mode === 'merchant') {
+          await api.markStoreChatRead(threadKey);
+        } else {
+          await api.markBuyerChatRead(threadKey);
+        }
+      } catch {
+        // Ignore transient network failure
+      }
+    },
+    []
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    try {
+      await api.markNotificationsRead();
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const refreshMessagingAndNotifications = useCallback(async () => {
+    if (pollInFlightRef.current || simOfflineRef.current !== 'online') return;
+    pollInFlightRef.current = true;
+    const identitySnapshot = pollIdentity;
+    try {
+      const [notifsRes, alertsRes, chatsRes] = await Promise.all([
+        api.getNotifications().catch(() => null),
+        api.getPriceAlerts().catch(() => null),
+        (messagingMode === 'merchant'
+          ? api.getMyStoreChats()
+          : api.getMyBuyerChats()
+        ).catch(() => null),
+      ]);
+      if (lastPollIdentityRef.current !== identitySnapshot) return;
+
+      const mappedNotifs: CustomerNotification[] | null = notifsRes
+        ? (notifsRes.data || []).map((n: any) => ({
+            id: String(n.id),
+            type: n.type || 'system',
+            titleAr: n.title_ar || n.titleAr || '',
+            titleEn: n.title_en || n.titleEn || '',
+            bodyAr: n.body_ar || n.bodyAr || '',
+            bodyEn: n.body_en || n.bodyEn || '',
+            listingId: n.listing_id != null ? String(n.listing_id) : undefined,
+            storeId: n.store_id != null ? String(n.store_id) : undefined,
+            threadKey: n.thread_key ? String(n.thread_key) : undefined,
+            read: Boolean(n.read),
+            createdAt: n.created_at || new Date().toISOString(),
+          }))
+        : null;
+
+      const mappedAlerts: PriceAlert[] | null = alertsRes
+        ? (alertsRes.data || []).map((a: any) => ({
+            id: String(a.id),
+            listingId: String(a.listing_id),
+            model: a.model || a.model_title || '',
+            targetPriceSdg: a.target_price_sdg != null ? Number(a.target_price_sdg) : null,
+            initialPriceSdg: Number(a.initial_price_sdg ?? a.current_price_sdg ?? 0),
+            createdAt: a.created_at || new Date().toISOString(),
+          }))
+        : null;
+
+      const incomingRole = messagingMode === 'merchant' ? 'customer' : 'store';
+      const activeKey = activeOpenThreadKeyRef.current;
+
+      const rawThreads: LiveChatThread[] | null = chatsRes
+        ? (chatsRes.data || []).map((t: any) => ({
+            ...t,
+            unread_count:
+              activeKey && t.thread_key === activeKey ? 0 : Number(t.unread_count || 0),
+          }))
+        : null;
+
+      if (rawThreads && activeKey) {
+        const original = (chatsRes?.data || []).find((t: any) => t.thread_key === activeKey);
+        if (original && Number(original.unread_count || 0) > 0) {
+          if (messagingMode === 'merchant') {
+            api.markStoreChatRead(activeKey).catch(() => {});
+          } else {
+            api.markBuyerChatRead(activeKey).catch(() => {});
+          }
+        }
+      }
+
+      const finalNotifs =
+        mappedNotifs && activeKey
+          ? mappedNotifs.map((n) =>
+              n.threadKey === activeKey &&
+              (n.type === 'new_message' || n.type === 'chat_reply')
+                ? { ...n, read: true }
+                : n
+            )
+          : mappedNotifs;
+
+      if (!baselineReadyRef.current) {
+        if (finalNotifs) {
+          for (const n of finalNotifs) seenNotifIdsRef.current.add(n.id);
+        }
+        if (rawThreads) {
+          for (const t of rawThreads) {
+            const incomingMsgs = (t.messages || []).filter(
+              (m) => m.sender_role === incomingRole && !m.is_auto_reply
+            );
+            if (incomingMsgs.length > 0) {
+              lastIncomingMsgIdByThreadRef.current.set(
+                t.thread_key,
+                String(incomingMsgs[incomingMsgs.length - 1].id)
+              );
+            }
+          }
+        }
+        if (finalNotifs !== null || rawThreads !== null) {
+          baselineReadyRef.current = true;
+        }
+      } else {
+        const alertedThreadKeys = new Set<string>();
+        if (finalNotifs) {
+          for (const n of finalNotifs) {
+            if (
+              !n.read &&
+              (n.type === 'new_message' || n.type === 'chat_reply') &&
+              !seenNotifIdsRef.current.has(n.id) &&
+              !(n.threadKey && activeKey === n.threadKey)
+            ) {
+              if (n.threadKey) alertedThreadKeys.add(n.threadKey);
+              showTopMessageAlert({
+                id: n.id,
+                titleAr: n.titleAr,
+                titleEn: n.titleEn,
+                bodyAr: n.bodyAr,
+                bodyEn: n.bodyEn,
+                threadKey: n.threadKey,
+                storeId: n.storeId,
+                createdAt: n.createdAt,
+              });
+              break;
+            }
+          }
+          for (const n of finalNotifs) seenNotifIdsRef.current.add(n.id);
+        }
+
+        if (rawThreads) {
+          for (const t of rawThreads) {
+            const incomingMsgs = (t.messages || []).filter(
+              (m) => m.sender_role === incomingRole && !m.is_auto_reply
+            );
+            if (incomingMsgs.length > 0) {
+              const latest = incomingMsgs[incomingMsgs.length - 1];
+              const latestId = String(latest.id);
+              const prevId = lastIncomingMsgIdByThreadRef.current.get(t.thread_key);
+              if (
+                latestId !== prevId &&
+                t.unread_count > 0 &&
+                !alertedThreadKeys.has(t.thread_key) &&
+                activeKey !== t.thread_key
+              ) {
+                const peer =
+                  messagingMode === 'merchant'
+                    ? t.customer_name || 'عميل جديد'
+                    : t.store_name || t.customer_name || 'المتجر';
+                const peerEn =
+                  messagingMode === 'merchant'
+                    ? t.customer_name || 'Customer'
+                    : t.store_name || t.customer_name || 'Store';
+                showTopMessageAlert({
+                  id: `msg-${t.thread_key}-${latestId}`,
+                  titleAr: `رسالة جديدة من ${peer}`,
+                  titleEn: `New message from ${peerEn}`,
+                  bodyAr: latest.text,
+                  bodyEn: latest.text,
+                  threadKey: t.thread_key,
+                  storeId: String(t.store_id),
+                  createdAt: latest.created_at,
+                });
+                alertedThreadKeys.add(t.thread_key);
+              }
+              lastIncomingMsgIdByThreadRef.current.set(t.thread_key, latestId);
+            }
+          }
+        }
+      }
+
+      if (finalNotifs !== null) setNotifications(finalNotifs);
+      if (mappedAlerts !== null) setPriceAlerts(mappedAlerts);
+      if (rawThreads !== null) {
+        setChatThreads(rawThreads);
+        setChatThreadsLoaded(true);
+      }
+    } finally {
+      pollInFlightRef.current = false;
+    }
+  }, [messagingMode, pollIdentity, showTopMessageAlert]);
+
+  useEffect(() => {
+    if (lastPollIdentityRef.current !== pollIdentity) {
+      lastPollIdentityRef.current = pollIdentity;
+      baselineReadyRef.current = false;
+      seenNotifIdsRef.current.clear();
+      lastIncomingMsgIdByThreadRef.current.clear();
+      setChatThreadsLoaded(false);
+      setTopMessageAlert(null);
+    }
+    refreshMessagingAndNotifications();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && simOfflineRef.current === 'online') {
+        refreshMessagingAndNotifications();
+      }
+    }, 2500);
+
+    const handleVisible = () => {
+      if (document.visibilityState === 'visible') {
+        refreshMessagingAndNotifications();
+      }
+    };
+    const handleFocus = () => {
+      refreshMessagingAndNotifications();
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisible);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) refreshMessagingAndNotifications();
+    })
+      .then((h) => {
+        appStateHandle = h;
+      })
+      .catch(() => {});
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisible);
+      appStateHandle?.remove().catch(() => {});
+    };
+  }, [pollIdentity, refreshMessagingAndNotifications]);
+
+  const messagesUnreadCount = useMemo(
+    () => chatThreads.reduce((sum, t) => sum + Number(t.unread_count || 0), 0),
+    [chatThreads]
+  );
+
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
 
   const updateMeProfile = useCallback(
     async (payload: { name?: string; preferred_city?: string; preferred_locale?: 'ar' | 'en' }) => {
@@ -1544,6 +1891,24 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         setCustomerDeepLinkListingId,
         customerDeepLinkStoreId,
         setCustomerDeepLinkStoreId,
+        chatThreads,
+        setChatThreads,
+        chatThreadsLoaded,
+        messagesUnreadCount,
+        notifications,
+        unreadNotificationsCount,
+        priceAlerts,
+        setPriceAlerts,
+        activeOpenThreadKey,
+        setActiveOpenThreadKey,
+        openMessagesRequest,
+        requestOpenMessages,
+        clearOpenMessagesRequest,
+        topMessageAlert,
+        dismissTopMessageAlert,
+        refreshMessagingAndNotifications,
+        markChatThreadRead,
+        markAllNotificationsRead,
       }}
     >
       {children}

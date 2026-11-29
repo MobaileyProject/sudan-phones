@@ -258,6 +258,47 @@ export interface CustomerNotification {
   createdAt: string;
 }
 
+export interface LiveChatMessage {
+  id: string;
+  store_id: number;
+  sender_role: 'customer' | 'store';
+  sender_name?: string;
+  sender_phone?: string;
+  text: string;
+  listing_id?: number | null;
+  listing_title?: string;
+  listing_price_sdg?: number | null;
+  is_auto_reply?: boolean;
+  created_at: string;
+}
+
+export interface LiveChatThread {
+  thread_key: string;
+  store_id: number;
+  store_name?: string;
+  store_phone?: string;
+  customer_name: string;
+  customer_phone: string;
+  listing_id?: number | null;
+  listing_title?: string;
+  listing_price_sdg?: number | null;
+  unread_count: number;
+  last_message_at: string;
+  last_message_text: string;
+  messages: LiveChatMessage[];
+}
+
+export interface IncomingMessageBanner {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  bodyAr: string;
+  bodyEn: string;
+  threadKey?: string | null;
+  storeId?: string | null;
+  createdAt: string;
+}
+
 export interface Listing {
   id: string;
   storeId: string;

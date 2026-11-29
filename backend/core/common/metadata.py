@@ -103,13 +103,14 @@ SUMMARIES = {
     "API-113": "Update a sponsored ad campaign in Admin Portal",
     "API-114": "Delete a sponsored ad campaign in Admin Portal",
     "API-115": "Pause or repost a merchant listing without deleting it",
+    "API-116": "Mark a buyer store chat thread and its notifications as read",
 }
 
 
 AUTHORIZATION = {}
 for codes, policy in [
     (
-        "014 018 020 022 023 024 025 027 029 036 037 064 071 072 074 076 092 093 094 095 096 097 098 099 100 101 102 106 107 108",
+        "014 018 020 022 023 024 025 027 029 036 037 064 071 072 074 076 092 093 094 095 096 097 098 099 100 101 102 106 107 108 116",
         "Public guest access; listing/store resources must pass current public eligibility.",
     ),
     (

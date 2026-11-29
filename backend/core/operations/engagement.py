@@ -327,9 +327,23 @@ def send_store_message(actor, store_id, data, visitor_id="", locale="ar"):
     if listing_price_sdg is not None:
         thread.listing_price_sdg = listing_price_sdg
     thread.unread_by_store += 1
+    thread.unread_by_customer = 0
     thread.last_message_text = text
     thread.last_message_at = timezone.now()
     thread.save()
+
+    if user is not None:
+        CustomerNotification.objects.filter(
+            user=user, thread_key=thread.thread_key, type="chat_reply", is_read=False
+        ).update(is_read=True)
+    elif vid:
+        CustomerNotification.objects.filter(
+            user__isnull=True,
+            visitor_id=vid,
+            thread_key=thread.thread_key,
+            type="chat_reply",
+            is_read=False,
+        ).update(is_read=True)
 
     # Instant notification to store owner + staff members
     member_user_ids = list(
@@ -377,6 +391,35 @@ def list_buyer_chats(actor, visitor_id=""):
     else:
         return []
     return [_thread_data(t, for_merchant=False) for t in qs.order_by("-last_message_at", "-pk")]
+
+
+@transaction.atomic
+def mark_buyer_chat_read(actor, thread_key, visitor_id=""):
+    """Reset a buyer or guest thread's unread counter and mark reply notifications read."""
+    user, vid = _caller_identity(actor, visitor_id)
+    require(user is not None or bool(vid), "VISITOR_REQUIRED", 400)
+    thread = StoreChatThread.objects.select_for_update().filter(thread_key=thread_key).first()
+    require(thread is not None, "NOT_FOUND", 404)
+    if user is not None:
+        require(thread.user_id == user.pk, "FORBIDDEN", 403)
+    else:
+        require(thread.user_id is None and thread.visitor_id == vid, "FORBIDDEN", 403)
+    if thread.unread_by_customer != 0:
+        thread.unread_by_customer = 0
+        thread.save(update_fields=["unread_by_customer"])
+    if user is not None:
+        CustomerNotification.objects.filter(
+            user=user, thread_key=thread_key, type="chat_reply", is_read=False
+        ).update(is_read=True)
+    elif vid:
+        CustomerNotification.objects.filter(
+            user__isnull=True,
+            visitor_id=vid,
+            thread_key=thread_key,
+            type="chat_reply",
+            is_read=False,
+        ).update(is_read=True)
+    return {"read": True}
 
 
 def list_merchant_chats(actor):

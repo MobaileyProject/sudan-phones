@@ -255,10 +255,17 @@ export function HomeStorefrontSections({
       {/* MID-FEED SPONSORED AD BANNER #1 (Full-Bleed Editorial Store Ad) */}
       {primaryFeedAd && (
         <section aria-label={lang === 'ar' ? 'إعلان ممول' : 'Sponsored advertisement'}>
-          <button
-            type="button"
+          <div
+            role="button"
+            tabIndex={0}
             onClick={() => handleOpenFeedAd(primaryFeedAd)}
-            className="group relative w-full overflow-hidden rounded-[26px] clay-focus-ring text-start block aspect-[16/10] md:aspect-[21/7] md:max-h-[260px] bg-[#14281E] shadow-md"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleOpenFeedAd(primaryFeedAd);
+              }
+            }}
+            className="group relative w-full overflow-hidden rounded-[26px] clay-focus-ring text-start block aspect-[16/10] md:aspect-[21/7] md:max-h-[260px] bg-[#14281E] shadow-md cursor-pointer"
           >
             <SafeImage
               src={primaryFeedAd.imageUrl}
@@ -290,7 +297,7 @@ export function HomeStorefrontSections({
                 </span>
               </div>
             </div>
-          </button>
+          </div>
         </section>
       )}
 
@@ -404,10 +411,17 @@ export function HomeStorefrontSections({
       {/* MID-FEED SPOTLIGHT #2 (Second Sponsored Ad or Budget Filter Banner) */}
       {secondaryFeedAd ? (
         <section aria-label={lang === 'ar' ? 'عرض متجر مميز' : 'Featured store promotion'}>
-          <button
-            type="button"
+          <div
+            role="button"
+            tabIndex={0}
             onClick={() => handleOpenFeedAd(secondaryFeedAd)}
-            className="w-full clay-card-tint clay-focus-ring rounded-[24px] p-3 flex items-center gap-3.5 text-start transition-transform active:scale-[0.99]"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleOpenFeedAd(secondaryFeedAd);
+              }
+            }}
+            className="w-full clay-card-tint clay-focus-ring rounded-[24px] p-3 flex items-center gap-3.5 text-start transition-transform active:scale-[0.99] cursor-pointer"
           >
             <div className="w-20 h-24 rounded-[16px] overflow-hidden shrink-0 bg-[#14281E]">
               <SafeImage
@@ -438,7 +452,7 @@ export function HomeStorefrontSections({
                 <ForwardChevron className="w-3.5 h-3.5" />
               </span>
             </div>
-          </button>
+          </div>
         </section>
       ) : (
         <section aria-label={lang === 'ar' ? 'عروض اقتصادية' : 'Budget deals'}>

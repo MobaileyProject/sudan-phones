@@ -60,6 +60,7 @@ Generated from `docs/openapi.json`; run `make openapi`. See [bootstrap contracts
 | API-096 | POST | `/api/v1/me/alerts` | P5 | public |
 | API-097 | DELETE | `/api/v1/me/alerts/{id}` | P5 | public |
 | API-100 | GET | `/api/v1/me/chats` | P5 | public |
+| API-116 | POST | `/api/v1/me/chats/{thread_key}/read` | P5 | public |
 | API-084 | GET | `/api/v1/me/favorites` | P5 | required |
 | API-086 | DELETE | `/api/v1/me/favorites/{listing_id}` | P5 | required |
 | API-085 | POST | `/api/v1/me/favorites/{listing_id}` | P5 | required |
