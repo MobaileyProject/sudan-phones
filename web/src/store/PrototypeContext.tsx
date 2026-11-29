@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import {
+  initSystemNotifications,
+  listenSystemNotificationTaps,
+  showSystemMessageNotification,
+} from '../lib/systemNotifications';
+import {
   AdAnalyticsMetadata,
   AdminPermission,
   AdminRole,
@@ -825,6 +830,9 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     setTopMessageAlert(null);
   }, []);
 
+  const langRef = useRef(lang);
+  langRef.current = lang;
+
   const showTopMessageAlert = useCallback((banner: IncomingMessageBanner) => {
     if (alertTimerRef.current !== null) {
       window.clearTimeout(alertTimerRef.current);
@@ -834,6 +842,14 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       setTopMessageAlert((cur) => (cur?.id === banner.id ? null : cur));
       alertTimerRef.current = null;
     }, 7000);
+    const activeLang = langRef.current;
+    void showSystemMessageNotification({
+      id: banner.id,
+      title: activeLang === 'ar' ? banner.titleAr : banner.titleEn,
+      body: activeLang === 'ar' ? banner.bodyAr : banner.bodyEn,
+      threadKey: banner.threadKey ?? undefined,
+      storeId: banner.storeId ?? undefined,
+    });
   }, []);
 
   const requestOpenMessages = useCallback((threadKey?: string | null) => {
@@ -1071,9 +1087,17 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     }
     refreshMessagingAndNotifications();
 
+    let bgTick = 0;
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && simOfflineRef.current === 'online') {
+      if (simOfflineRef.current !== 'online') return;
+      if (document.visibilityState === 'visible') {
+        bgTick = 0;
         refreshMessagingAndNotifications();
+      } else {
+        bgTick += 1;
+        if (bgTick % 3 === 0) {
+          refreshMessagingAndNotifications();
+        }
       }
     }, 2500);
 
@@ -1104,6 +1128,19 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       appStateHandle?.remove().catch(() => {});
     };
   }, [pollIdentity, refreshMessagingAndNotifications]);
+
+  useEffect(() => {
+    if (session.authenticated) {
+      void initSystemNotifications();
+    }
+  }, [session.authenticated]);
+
+  useEffect(() => {
+    return listenSystemNotificationTaps(({ threadKey }) => {
+      dismissTopMessageAlert();
+      requestOpenMessages(threadKey || null);
+    });
+  }, [dismissTopMessageAlert, requestOpenMessages]);
 
   const messagesUnreadCount = useMemo(
     () => chatThreads.reduce((sum, t) => sum + Number(t.unread_count || 0), 0),
