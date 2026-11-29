@@ -471,3 +471,65 @@ class MarketplaceContractTests(InventoryFixture, TestCase):
         self.assertFalse(
             any(n["type"] == "chat_reply" and not n["read"] for n in b_notifs_after.data["data"])
         )
+
+    def test_google_gmail_registration_blocks_duplicate_email_signup(self):
+        from unittest.mock import patch
+
+        anon = APIClient()
+        fake_claims = {
+            "sub": "google-sub-qa-12345",
+            "email": "Test.User@gmail.com",
+            "name": "Google QA User",
+        }
+        with patch(
+            "core.identity.google.verify_google_id_token", return_value=fake_claims
+        ):
+            g_res = anon.post(
+                "/api/v1/auth/google",
+                {"id_token": "fake-google-id-token-123456"},
+                format="json",
+            )
+        self.assertEqual(g_res.status_code, 200, g_res.content)
+        me_res = anon.get("/api/v1/me")
+        self.assertEqual(me_res.status_code, 200)
+        self.assertEqual(me_res.data["data"]["phone"], "")
+        self.assertEqual(me_res.data["data"]["email"], "test.user@gmail.com")
+        self.assertTrue(me_res.data["data"]["email_verified"])
+
+        # Attempting buyer registration with the same Gmail (exact or dot-variant) is blocked with 409
+        from django.core.cache import cache
+
+        fresh = APIClient()
+        for dup_email in ("test.user@gmail.com", "TESTUSER@gmail.com"):
+            cache.clear()
+            dup = fresh.post(
+                "/api/v1/auth/register",
+                {
+                    "phone": "+249919998877",
+                    "password": "Strong-Pass42",
+                    "name": "Dup Attempt",
+                    "email": dup_email,
+                    "channel": "email",
+                },
+                format="json",
+                HTTP_ACCEPT_LANGUAGE="en",
+            )
+            self.assertEqual(dup.status_code, 409, dup.content)
+            self.assertEqual(dup.data["error"]["code"], "EMAIL_ALREADY_REGISTERED")
+            self.assertIn("already have an account", dup.data["error"]["message"].lower())
+
+        # Merchant registration with the same Gmail is also blocked
+        cache.clear()
+        dup_m = fresh.post(
+            "/api/v1/merchant/auth/register",
+            {
+                "phone": "+249919998866",
+                "password": "Strong-Pass42",
+                "name": "Dup Merchant",
+                "email": "test.user@gmail.com",
+                "channel": "email",
+            },
+            format="json",
+        )
+        self.assertEqual(dup_m.status_code, 409, dup_m.content)
+        self.assertEqual(dup_m.data["error"]["code"], "EMAIL_ALREADY_REGISTERED")

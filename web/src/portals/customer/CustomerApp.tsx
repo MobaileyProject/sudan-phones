@@ -171,11 +171,12 @@ export function CustomerApp() {
   // Guest-first instant browsing (sign-in remains accessible in top bar & settings)
   const [entryScreen, setEntryScreen] = useState<MobileEntryScreen | null>(null);
   const authTheme: AuthThemeMode = 'light';
-  const [signedInUser, setSignedInUser] = useState<{ name: string; phone: string } | null>(() =>
+  const [signedInUser, setSignedInUser] = useState<{ name: string; phone: string; email?: string } | null>(() =>
     session.authenticated && me
       ? {
           name: me.name || me.email || me.phone,
-          phone: me.phone || me.email || '',
+          phone: me.phone || '',
+          email: me.email || '',
         }
       : null
   );
@@ -188,7 +189,8 @@ export function CustomerApp() {
       if (me) {
         setSignedInUser({
           name: me.name || me.email || me.phone,
-          phone: me.phone || me.email || '',
+          phone: me.phone || '',
+          email: me.email || '',
         });
       }
     } else {
@@ -767,7 +769,11 @@ export function CustomerApp() {
             setTab('home');
           }}
           onEnterAppSignedIn={(profile) => {
-            setSignedInUser({ name: profile.name, phone: profile.phone });
+            setSignedInUser({
+              name: profile.name,
+              phone: profile.phone || '',
+              email: profile.email || '',
+            });
             setEntryScreen(null);
             setSubScreen({ kind: 'none' });
             setTab('home');

@@ -46,6 +46,10 @@ _DOMAIN_MESSAGES = {
         'ar': 'هذا الحساب أو رقم الهاتف مسجل مسبقاً.',
         'en': 'This account or phone number is already registered.',
     },
+    'EMAIL_ALREADY_REGISTERED': {
+        'ar': 'لديك حساب مسجل بهذا البريد الإلكتروني بالفعل. يرجى تسجيل الدخول بدلاً من ذلك.',
+        'en': 'You already have an account with this email. Please sign in instead.',
+    },
     'INVALID_OTP': {
         'ar': 'رمز التحقق غير صحيح أو منتهي الصلاحية.',
         'en': 'Verification code is invalid or expired.',
