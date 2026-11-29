@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   Lock,
   Phone,
   RefreshCw,
+  Search,
   X,
 } from 'lucide-react';
 import { AnimatePresence, MotionValue, motion, useReducedMotion } from 'motion/react';
@@ -630,9 +631,84 @@ export function AuthPhoneField({
 }) {
   const errId = error ? `${id}-error` : undefined;
   const helperId = !error ? `${id}-helper` : undefined;
+  const [countryOpen, setCountryOpen] = useState(false);
+  const [countryQuery, setCountryQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selectedCountry = useMemo(
+    () => COUNTRY_DIAL_CODES.find((c) => c.code === dialCode),
+    [dialCode]
+  );
+
+  const sortedByCodeLen = useMemo(
+    () => [...COUNTRY_DIAL_CODES].sort((a, b) => b.code.length - a.code.length),
+    []
+  );
+
+  const filteredCountries = useMemo(() => {
+    const q = countryQuery.trim().toLowerCase();
+    if (!q) return COUNTRY_DIAL_CODES;
+    const normDigits = q.replace(/^\+/, '');
+    return COUNTRY_DIAL_CODES.filter(
+      (c) =>
+        c.name.ar.toLowerCase().includes(q) ||
+        c.name.en.toLowerCase().includes(q) ||
+        c.iso.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        (normDigits && c.code.slice(1).startsWith(normDigits))
+    );
+  }, [countryQuery]);
+
+  const customDialMatch = useMemo(() => {
+    const raw = countryQuery.trim();
+    const digits = raw.startsWith('00') ? raw.slice(2) : raw.replace(/^\+/, '');
+    if (!/^[1-9][0-9]{0,3}$/.test(digits)) return null;
+    const candidate = `+${digits}`;
+    if (COUNTRY_DIAL_CODES.some((c) => c.code === candidate)) return null;
+    return candidate;
+  }, [countryQuery]);
+
+  useEffect(() => {
+    if (!countryOpen) return;
+    const t = window.setTimeout(() => searchInputRef.current?.focus(), 30);
+    const handleOutside = (e: MouseEvent) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+        setCountryOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => {
+      window.clearTimeout(t);
+      document.removeEventListener('mousedown', handleOutside);
+    };
+  }, [countryOpen]);
+
+  const handleNumberChange = (rawInput: string) => {
+    if (!lockedSudanOnly) {
+      const trimmed = rawInput.trim();
+      const intl = trimmed.startsWith('+')
+        ? trimmed
+        : trimmed.startsWith('00')
+          ? `+${trimmed.slice(2)}`
+          : null;
+      if (intl) {
+        const cleanIntl = `+${intl.slice(1).replace(/\D/g, '')}`;
+        const matched = sortedByCodeLen.find((c) => cleanIntl.startsWith(c.code));
+        if (matched) {
+          if (matched.code !== dialCode) {
+            onDialCodeChange(matched.code);
+          }
+          onChange(cleanIntl.slice(matched.code.length));
+          return;
+        }
+      }
+    }
+    onChange(rawInput);
+  };
 
   return (
-    <div className="w-full">
+    <div ref={wrapperRef} className="w-full relative">
       {!hideLabel && <AuthFieldLabel htmlFor={id} label={label} required={required} lang={lang} />}
       <div
         dir="ltr"
@@ -652,7 +728,16 @@ export function AuthPhoneField({
             <Lock className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
           </div>
         ) : (
-          <div className="relative min-h-[52px] min-w-[44px] px-3.5 bg-[var(--field-segment)] border-e border-[var(--border)] flex items-center gap-1.5 shrink-0 select-none hover:bg-[var(--field-hover)] transition-colors">
+          <button
+            type="button"
+            aria-label={tText(AUTH_COPY.dialCodeAria, lang)}
+            aria-expanded={countryOpen}
+            onClick={() => {
+              setCountryQuery('');
+              setCountryOpen((prev) => !prev);
+            }}
+            className="min-h-[52px] min-w-[44px] px-3 bg-[var(--field-segment)] border-e border-[var(--border)] flex items-center gap-1.5 shrink-0 select-none hover:bg-[var(--field-hover)] transition-colors cursor-pointer"
+          >
             {dialCode === '+249' ? (
               <SudanFlagIcon />
             ) : (
@@ -660,29 +745,22 @@ export function AuthPhoneField({
             )}
             <span
               dir="ltr"
-              className="text-[15px] leading-[22px] font-bold tabular-nums text-[var(--heading)] whitespace-nowrap"
+              className="text-[14px] leading-[22px] font-bold tabular-nums text-[var(--heading)] whitespace-nowrap"
             >
               {dialCode}
             </span>
+            {selectedCountry && selectedCountry.code !== '+249' && (
+              <span className="text-[10.5px] font-semibold text-[var(--text-secondary)] uppercase">
+                {selectedCountry.iso}
+              </span>
+            )}
             <ChevronDown
-              className="w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0"
+              className={`w-3.5 h-3.5 text-[var(--text-secondary)] shrink-0 transition-transform ${
+                countryOpen ? 'rotate-180' : ''
+              }`}
               aria-hidden="true"
             />
-            <select
-              aria-label={tText(AUTH_COPY.dialCodeAria, lang)}
-              value={dialCode}
-              onChange={(e) => onDialCodeChange(e.target.value)}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            >
-              {COUNTRY_DIAL_CODES.map((c) => (
-                <option key={c.code} value={c.code} className="bg-[var(--bg)] text-[var(--text)]">
-                  {lang === 'ar'
-                    ? `${c.code} · ${c.name.ar}`
-                    : `${c.code} · ${c.name.en} (${c.iso})`}
-                </option>
-              ))}
-            </select>
-          </div>
+          </button>
         )}
 
         {!hideLabel && (
@@ -694,7 +772,7 @@ export function AuthPhoneField({
           </span>
         )}
 
-        {/* Number Input — always left-aligned next to +249 (16px prevents iOS zoom) */}
+        {/* Number Input — always left-aligned next to dial code (16px prevents iOS zoom) */}
         <input
           id={id}
           type="tel"
@@ -703,7 +781,7 @@ export function AuthPhoneField({
           dir="ltr"
           value={value}
           onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => handleNumberChange(e.target.value)}
           placeholder={placeholder}
           aria-label={hideLabel ? label : undefined}
           aria-invalid={error ? true : undefined}
@@ -724,6 +802,85 @@ export function AuthPhoneField({
           </button>
         )}
       </div>
+
+      {/* Searchable Country Dial-Code Picker Popover */}
+      {!lockedSudanOnly && countryOpen && (
+        <div
+          dir={lang === 'ar' ? 'rtl' : 'ltr'}
+          className="absolute z-50 start-0 end-0 mt-1.5 rounded-[16px] bg-[var(--bg)] border border-[var(--border)] shadow-2xl overflow-hidden"
+        >
+          <div className="p-2 border-b border-[var(--border-subtle)] flex items-center gap-2 bg-[var(--field)]">
+            <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={countryQuery}
+              onChange={(e) => setCountryQuery(e.target.value)}
+              placeholder={
+                lang === 'ar'
+                  ? 'ابحث باسم الدولة أو الكود (مثل مصر أو +20)...'
+                  : 'Type country name or code (e.g. Egypt or +20)...'
+              }
+              className="flex-1 bg-transparent text-[13.5px] text-[var(--text)] placeholder:text-[var(--placeholder)] focus:outline-none"
+            />
+            {countryQuery && (
+              <button
+                type="button"
+                onClick={() => setCountryQuery('')}
+                className="p-1 text-[var(--text-secondary)] hover:text-[var(--text)]"
+                aria-label={tText(AUTH_COPY.clear, lang)}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="max-h-56 overflow-y-auto thin-scroll divide-y divide-[var(--border-subtle)]">
+            {filteredCountries.map((c) => (
+              <button
+                key={`${c.iso}-${c.code}`}
+                type="button"
+                onClick={() => {
+                  onDialCodeChange(c.code);
+                  setCountryOpen(false);
+                }}
+                className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-start text-[13.5px] hover:bg-[var(--field-hover)] transition-colors ${
+                  c.code === dialCode ? 'bg-[var(--success-bg)] text-[var(--brand)] font-semibold' : 'text-[var(--text)]'
+                }`}
+              >
+                <span className="truncate">
+                  {lang === 'ar' ? c.name.ar : c.name.en}
+                  <span className="ms-1.5 text-[11px] text-[var(--text-secondary)]">({c.iso})</span>
+                </span>
+                <span dir="ltr" className="font-mono-num font-bold text-[13px] shrink-0">
+                  {c.code}
+                </span>
+              </button>
+            ))}
+            {customDialMatch && (
+              <button
+                type="button"
+                onClick={() => {
+                  onDialCodeChange(customDialMatch);
+                  setCountryOpen(false);
+                }}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-start text-[13.5px] text-[var(--brand)] font-semibold hover:bg-[var(--field-hover)]"
+              >
+                <span>
+                  {lang === 'ar' ? `استخدام مفتاح الدولة ${customDialMatch}` : `Use dial code ${customDialMatch}`}
+                </span>
+                <span dir="ltr" className="font-mono-num font-bold">
+                  {customDialMatch}
+                </span>
+              </button>
+            )}
+            {filteredCountries.length === 0 && !customDialMatch && (
+              <div className="px-3.5 py-4 text-center text-xs text-[var(--text-secondary)]">
+                {lang === 'ar' ? 'لا توجد دولة مطابقة' : 'No matching country found'}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Below-field feedback: Error OR Animated Detected Carrier + Optional Helper */}
       {error ? (

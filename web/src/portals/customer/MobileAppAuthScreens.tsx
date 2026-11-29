@@ -703,8 +703,8 @@ export function MobileAppAuthScreens({
         return;
       }
       pushToast('success', {
-        ar: 'تم تسجيل الدخول بنجاح — مرحباً بك في سودان فونز.',
-        en: 'Signed in successfully — welcome to Sudan Phones.',
+        ar: 'تم تسجيل الدخول بنجاح — مرحباً بك في موبايلي.',
+        en: 'Signed in successfully — welcome to Mobiely.',
       });
       onEnterAppSignedIn({
         name: fullName.trim() || (loginMethod === 'email' ? loginEmail.trim() : `${effectiveDialCode} ${phoneDigits}`),
@@ -857,7 +857,7 @@ export function MobileAppAuthScreens({
         setValidationError('email', tText(AUTH_COPY.errEmailInvalid, lang));
         return;
       }
-      if (origin === 'register') {
+      if (origin === 'register' && cleanPhone.length > 0) {
         const phoneErr = validatePhoneForMode(false);
         if (phoneErr) {
           setValidationError('phone', phoneErr);
@@ -895,12 +895,13 @@ export function MobileAppAuthScreens({
     clearError();
     setOtpChannel(channel);
     setLoadingMode(channel);
-    const e164Phone = `${effectiveDialCode}${phoneDigits.replace(/\D/g, '')}`;
+    const cleanedDigits = phoneDigits.replace(/\D/g, '');
+    const e164Phone = cleanedDigits ? `${effectiveDialCode}${cleanedDigits}` : '';
 
     try {
       if (origin === 'register') {
         await api.registerBuyer({
-          phone: e164Phone,
+          phone: e164Phone || undefined,
           password: regPassword,
           name: fullName.trim(),
           email: otpEmail.trim() || undefined,
@@ -992,8 +993,8 @@ export function MobileAppAuthScreens({
         return;
       }
       pushToast('success', {
-        ar: 'مرحباً بك في سودان فونز — تم تسجيل الدخول عبر جوجل.',
-        en: 'Welcome to Sudan Phones — signed in with Google.',
+        ar: 'مرحباً بك في موبايلي — تم تسجيل الدخول عبر جوجل.',
+        en: 'Welcome to Mobiely — signed in with Google.',
       });
       onEnterAppSignedIn({
         name: displayName,
@@ -1760,57 +1761,6 @@ export function MobileAppAuthScreens({
                     error={errorField === 'fullName' ? formError : undefined}
                   />
 
-                  <AuthPhoneField
-                    id="auth-reg-phone"
-                    label={
-                      isMerchantRegister
-                        ? tText(AUTH_COPY.phoneLabelMerchant, lang)
-                        : tText(AUTH_COPY.phoneLabel, lang)
-                    }
-                    hideLabel
-                    required
-                    lang={lang}
-                    dialCode={effectiveDialCode}
-                    lockedSudanOnly={isMerchantRegister}
-                    onDialCodeChange={handleDialCodeChange}
-                    value={phoneDigits}
-                    onChange={(next) => {
-                      setPhoneDigits(formatPhoneByDialCode(next, effectiveDialCode));
-                      clearError();
-                    }}
-                    onClear={() => {
-                      setPhoneDigits('');
-                      clearError();
-                    }}
-                    placeholder={selectedCountry.placeholder}
-                    carrierLabel={carrierLabel}
-                    error={errorField === 'phone' ? formError : undefined}
-                  />
-
-                  <AuthInputField
-                    id="auth-reg-email"
-                    label={tText(AUTH_COPY.emailLabel, lang)}
-                    hideLabel
-                    required={accountType === 'customer' && otpChannel === 'email'}
-                    lang={lang}
-                    type="email"
-                    autoComplete="email"
-                    value={otpEmail}
-                    onChange={(next) => {
-                      setOtpEmail(next);
-                      clearError();
-                    }}
-                    placeholder={
-                      accountType === 'customer' && otpChannel === 'email'
-                        ? tText(AUTH_COPY.emailPlaceholder, lang)
-                        : lang === 'ar'
-                          ? 'البريد الإلكتروني (اختياري)'
-                          : 'Email address (optional)'
-                    }
-                    leadingIcon={<Mail className="w-[18px] h-[18px]" />}
-                    error={errorField === 'email' ? formError : undefined}
-                  />
-
                   {accountType === 'customer' && (
                     <div className="grid grid-cols-2 gap-2" role="group" aria-label={lang === 'ar' ? 'طريقة التحقق' : 'Verification channel'}>
                       <button
@@ -1845,6 +1795,67 @@ export function MobileAppAuthScreens({
                       </button>
                     </div>
                   )}
+
+                  <AuthPhoneField
+                    id="auth-reg-phone"
+                    label={
+                      isMerchantRegister
+                        ? tText(AUTH_COPY.phoneLabelMerchant, lang)
+                        : accountType === 'customer' && otpChannel === 'email'
+                          ? lang === 'ar'
+                            ? 'رقم الهاتف (اختياري)'
+                            : 'Phone number (optional)'
+                          : tText(AUTH_COPY.phoneLabel, lang)
+                    }
+                    hideLabel
+                    required={isMerchantRegister || otpChannel === 'whatsapp'}
+                    lang={lang}
+                    dialCode={effectiveDialCode}
+                    lockedSudanOnly={isMerchantRegister}
+                    onDialCodeChange={handleDialCodeChange}
+                    value={phoneDigits}
+                    onChange={(next) => {
+                      setPhoneDigits(formatPhoneByDialCode(next, effectiveDialCode));
+                      clearError();
+                    }}
+                    onClear={() => {
+                      setPhoneDigits('');
+                      clearError();
+                    }}
+                    placeholder={
+                      accountType === 'customer' && otpChannel === 'email'
+                        ? lang === 'ar'
+                          ? `${selectedCountry.placeholder} (اختياري)`
+                          : `${selectedCountry.placeholder} (optional)`
+                        : selectedCountry.placeholder
+                    }
+                    carrierLabel={carrierLabel}
+                    error={errorField === 'phone' ? formError : undefined}
+                  />
+
+                  <AuthInputField
+                    id="auth-reg-email"
+                    label={tText(AUTH_COPY.emailLabel, lang)}
+                    hideLabel
+                    required={accountType === 'customer' && otpChannel === 'email'}
+                    lang={lang}
+                    type="email"
+                    autoComplete="email"
+                    value={otpEmail}
+                    onChange={(next) => {
+                      setOtpEmail(next);
+                      clearError();
+                    }}
+                    placeholder={
+                      accountType === 'customer' && otpChannel === 'email'
+                        ? tText(AUTH_COPY.emailPlaceholder, lang)
+                        : lang === 'ar'
+                          ? 'البريد الإلكتروني (اختياري)'
+                          : 'Email address (optional)'
+                    }
+                    leadingIcon={<Mail className="w-[18px] h-[18px]" />}
+                    error={errorField === 'email' ? formError : undefined}
+                  />
 
                   <AuthSelectField
                     id="auth-reg-state"

@@ -150,15 +150,17 @@ def _email_already_registered(raw_email: str, exclude_user_id=None) -> bool:
 
 @transaction.atomic
 def register(data, merchant=False):
+    phone = (data.get("phone") or "").strip()
     # An unproved claim never reserves a phone or inherits another claimant's identity.
-    require(
-        not Account.objects.filter(phone=data["phone"], phone_verified=True).exists()
-        and not get_user_model()
-        .objects.filter(username=data["phone"], is_superuser=True)
-        .exists(),
-        "ACCOUNT_UNAVAILABLE",
-        409,
-    )
+    if phone:
+        require(
+            not Account.objects.filter(phone=phone, phone_verified=True).exists()
+            and not get_user_model()
+            .objects.filter(username=phone, is_superuser=True)
+            .exists(),
+            "ACCOUNT_UNAVAILABLE",
+            409,
+        )
     email = (data.get("email") or "").strip().lower()
     require(
         not _email_already_registered(email),
@@ -173,7 +175,7 @@ def register(data, merchant=False):
                 first_name=data["name"],
                 email=email,
             )
-            Account.objects.create(user=user, phone=data["phone"], is_merchant=merchant)
+            Account.objects.create(user=user, phone=phone, is_merchant=merchant)
     except IntegrityError:
         raise DomainError("ACCOUNT_UNAVAILABLE", 409) from None
     if merchant:

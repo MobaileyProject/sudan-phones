@@ -469,7 +469,7 @@ export const api = {
     await ensureCsrf();
     return res.data;
   },
-  registerBuyer: async (payload: { phone: string; password: string; name: string; email?: string; channel?: 'whatsapp' | 'email' }) => {
+  registerBuyer: async (payload: { phone?: string; password: string; name: string; email?: string; channel?: 'whatsapp' | 'email' }) => {
     const res = await apiRequest<{ data: ApiSession }>('/api/v1/auth/register', {
       method: 'POST',
       body: payload,

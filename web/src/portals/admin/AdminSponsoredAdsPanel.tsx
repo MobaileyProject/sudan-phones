@@ -321,7 +321,7 @@ export function AdminSponsoredAdsPanel() {
         targetCity: form.targetCity,
         status: form.status,
         priority: Number(form.priority) || 50,
-        skipDelaySec: Math.max(0, Math.min(10, Number(form.skipDelaySec) || 0)),
+        skipDelaySec: Math.max(0, Math.min(30, Number(form.skipDelaySec) || 0)),
         paidAmountSdg: Math.max(0, Math.round(Number(form.paidAmountSdg) || 0)),
         paymentStatus: form.paymentStatus,
         paymentRef: form.paymentRef.trim(),
@@ -1028,7 +1028,7 @@ export function AdminSponsoredAdsPanel() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    {lang === 'ar' ? 'مدة الانتظار قبل الإغلاق' : 'Close Delay'}
+                    {lang === 'ar' ? 'مدة ظهور الإعلان (ثانية)' : 'Ad Display Duration (sec)'}
                   </label>
                   <select
                     value={form.skipDelaySec}
@@ -1039,6 +1039,11 @@ export function AdminSponsoredAdsPanel() {
                     <option value={2}>{lang === 'ar' ? '2 ثانية' : '2 seconds'}</option>
                     <option value={3}>{lang === 'ar' ? '3 ثوانٍ (موصى به)' : '3 seconds (Recommended)'}</option>
                     <option value={5}>{lang === 'ar' ? '5 ثوانٍ' : '5 seconds'}</option>
+                    <option value={8}>{lang === 'ar' ? '8 ثوانٍ' : '8 seconds'}</option>
+                    <option value={10}>{lang === 'ar' ? '10 ثوانٍ' : '10 seconds'}</option>
+                    <option value={15}>{lang === 'ar' ? '15 ثانية' : '15 seconds'}</option>
+                    <option value={20}>{lang === 'ar' ? '20 ثانية' : '20 seconds'}</option>
+                    <option value={30}>{lang === 'ar' ? '30 ثانية' : '30 seconds'}</option>
                   </select>
                 </div>
 

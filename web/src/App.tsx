@@ -95,8 +95,8 @@ function PortalLoginGate({ target }: { target: 'merchant' | 'admin' }) {
             <div>
               <h1 className="text-base font-bold text-slate-900">
                 {isMerchant
-                  ? lang === 'ar' ? 'بوابة التاجر — سودان فونز' : 'Merchant Portal — Sudan Phones'
-                  : lang === 'ar' ? 'بوابة الإدارة — سودان فونز' : 'Admin Portal — Sudan Phones'}
+                  ? lang === 'ar' ? 'بوابة التاجر — موبايلي' : 'Merchant Portal — Mobiely'
+                  : lang === 'ar' ? 'بوابة الإدارة — موبايلي' : 'Admin Portal — Mobiely'}
               </h1>
               <p className="text-xs text-slate-500">
                 {lang === 'ar' ? 'سجّل الدخول بالبريد الإلكتروني أو رقم الهاتف (+249)' : 'Sign in with email or Sudan phone (+249)'}

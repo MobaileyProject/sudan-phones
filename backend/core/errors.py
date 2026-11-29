@@ -62,6 +62,10 @@ _DOMAIN_MESSAGES = {
         'ar': 'لا يمكنك تقييم متجرك الخاص.',
         'en': 'You cannot rate your own store.',
     },
+    'MAX_ACTIVE_ADS_REACHED': {
+        'ar': 'الحد الأقصى للإعلانات النشطة عند فتح التطبيق هو إعلانان (2) فقط. أوقف إعلاناً نشطاً أولاً.',
+        'en': 'Maximum 2 active app-open ads allowed at a time. Pause an active ad first.',
+    },
     'STALE_VERSION': {
         'ar': 'تم تحديث البيانات من مستخدم آخر، يرجى التحديث والمحاولة مجدداً.',
         'en': 'This item was updated elsewhere. Please refresh and try again.',

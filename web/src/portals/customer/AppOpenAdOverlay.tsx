@@ -41,7 +41,7 @@ export function AppOpenAdOverlay({
       });
     }
 
-    const initialDelay = previewMode ? 0 : Math.max(0, Math.min(10, ad.skipDelaySec ?? 3));
+    const initialDelay = previewMode ? 0 : Math.max(0, Math.min(30, ad.skipDelaySec ?? 3));
     setSecondsLeft(initialDelay);
     if (initialDelay <= 0) return;
 

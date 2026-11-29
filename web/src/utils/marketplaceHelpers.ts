@@ -133,13 +133,13 @@ export function buildWhatsAppListingShareText(params: {
           `📱 ${title} (${storageGb}GB — ${conditionLabel})`,
           `💰 السعر: ${priceFormatted}`,
           `🏪 المتجر: ${storeName} — ${cityLabel}`,
-          url ? `🔗 ${url}` : 'عبر تطبيق سودان فونز (Sudan Phones)',
+          url ? `🔗 ${url}` : 'عبر تطبيق موبايلي (Mobiely)',
         ]
       : [
           `📱 ${title} (${storageGb}GB — ${conditionLabel})`,
           `💰 Price: ${priceFormatted}`,
           `🏪 Store: ${storeName} — ${cityLabel}`,
-          url ? `🔗 ${url}` : 'Found on Sudan Phones',
+          url ? `🔗 ${url}` : 'Found on Mobiely',
         ];
   return lines.join('\n');
 }

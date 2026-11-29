@@ -618,3 +618,82 @@ class MarketplaceContractTests(InventoryFixture, TestCase):
             self.assertEqual(req.headers.get("X-bridge-secret"), "test-bridge-secret")
             self.assertIn(b"123456", req.data)
             self.assertIn(b"30", req.data)
+
+    def test_email_only_registration_and_max_two_active_ads_with_duration(self):
+        from unittest.mock import patch
+        from django.core.cache import cache
+        from core.models import SponsoredAd
+
+        cache.clear()
+        sent_codes = []
+
+        def fake_deliver(destination, code):
+            sent_codes.append((destination, code))
+
+        # 1. Register by email only (no phone required)
+        with patch("core.identity.services.import_string", return_value=fake_deliver):
+            c = APIClient()
+            r = c.post(
+                "/api/v1/auth/register",
+                {
+                    "email": "emailonly.user@example.com",
+                    "password": "Strong-Pass42",
+                    "name": "Email Only Buyer",
+                    "channel": "email",
+                },
+                format="json",
+            )
+            self.assertEqual(r.status_code, 201, r.content)
+            self.assertEqual(sent_codes[-1][0], "emailonly.user@example.com")
+            ver = c.post(
+                "/api/v1/merchant/auth/verify",
+                {"channel": "email", "code": sent_codes[-1][1]},
+                format="json",
+            )
+            self.assertEqual(ver.status_code, 200, ver.content)
+            me_res = c.get("/api/v1/me")
+            self.assertEqual(me_res.data["data"]["phone"], "")
+            self.assertEqual(me_res.data["data"]["email"], "emailonly.user@example.com")
+            self.assertTrue(me_res.data["data"]["email_verified"])
+
+        # 2. Max 2 active app-open ads + up to 30s display duration
+        SponsoredAd.objects.filter(status="active").delete()
+        admin = get_user_model().objects.create_superuser("ads-admin", "ads-admin@example.com", "Strong-Pass42")
+        admin_client = APIClient()
+        admin_client.force_authenticate(admin)
+
+        for idx, dur in enumerate((5, 15), start=1):
+            res = admin_client.post(
+                "/api/v1/admin/ads",
+                {
+                    "store_id": self.store.pk,
+                    "title_ar": f"إعلان {idx}",
+                    "title_en": f"Ad {idx}",
+                    "status": "active",
+                    "skip_delay_sec": dur,
+                    "priority": 60 - idx,
+                },
+                format="json",
+            )
+            self.assertEqual(res.status_code, 201, res.content)
+            self.assertEqual(res.data["data"]["skip_delay_sec"], dur)
+
+        # 3rd active ad is blocked with 409 MAX_ACTIVE_ADS_REACHED
+        res3 = admin_client.post(
+            "/api/v1/admin/ads",
+            {
+                "store_id": self.store.pk,
+                "title_ar": "إعلان 3",
+                "title_en": "Ad 3",
+                "status": "active",
+                "skip_delay_sec": 10,
+            },
+            format="json",
+        )
+        self.assertEqual(res3.status_code, 409, res3.content)
+        self.assertEqual(res3.data["error"]["code"], "MAX_ACTIVE_ADS_REACHED")
+
+        # Public /api/v1/ads/active returns both active ads (up to 2)
+        pub = APIClient().get("/api/v1/ads/active")
+        self.assertEqual(pub.status_code, 200, pub.content)
+        self.assertEqual(len(pub.data["data"]), 2)

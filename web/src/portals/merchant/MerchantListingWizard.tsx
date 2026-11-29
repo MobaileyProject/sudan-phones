@@ -124,8 +124,8 @@ export function MerchantListingWizard({
         </h2>
         <p className="text-xs text-slate-600 leading-relaxed max-w-md mx-auto">
           {lang === 'ar'
-            ? 'فقط المتاجر الفعلية الموثّقة يمكنها نشر هواتف جديدة أو مستعملة على سودان فونز. راجع حالة توثيق متجرك لمعرفة الخطوة التالية.'
-            : 'Only verified physical stores can publish phone listings on Sudan Phones. Open your verification tracker to complete the next step.'}
+            ? 'فقط المتاجر الفعلية الموثّقة يمكنها نشر هواتف جديدة أو مستعملة على موبايلي. راجع حالة توثيق متجرك لمعرفة الخطوة التالية.'
+            : 'Only verified physical stores can publish phone listings on Mobiely. Open your verification tracker to complete the next step.'}
         </p>
         <button
           type="button"

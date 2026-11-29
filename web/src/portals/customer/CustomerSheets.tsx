@@ -60,7 +60,7 @@ export function CustomerStartupOverlay() {
           <Smartphone className="w-9 h-9 stroke-[1.9]" />
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-[#172B20] mb-1.5">
-          {lang === 'ar' ? 'سودان فونز' : 'Sudan Phones'}
+          {lang === 'ar' ? 'موبايلي' : 'Mobiely'}
         </h1>
         <p className="text-xs text-[#5A7265] max-w-[260px] leading-relaxed">
           {lang === 'ar'
@@ -746,11 +746,11 @@ export function ContactSellerSheet({
 
   const prefilledInquiry = listing
     ? lang === 'ar'
-      ? `السلام عليكم ${store.name.ar}، أستفسر عن هاتف ${listing.arabicBrandPrefix} ${listing.model} (${listing.storageGb}GB${listing.ramGb ? ` / ${listing.ramGb}GB RAM` : ''}، اللون: ${listing.color.ar}، الحالة: ${formatCondition(listing.condition, 'ar')}${listing.usedUnitCode ? `، كود: ${listing.usedUnitCode}` : ''}) بسعر ${formatSdg(listing.priceSdg, 'ar')} المعروض في تطبيق سودان فونز.${listing.acceptsTradeIn || store.acceptsTradeIn ? ' هل الاستبدال (Trade-In) متاح؟' : ''} هل الجهاز متوفر حالياً؟`
-      : `Hello ${store.name.en}, I am inquiring about ${listing.model} (${listing.storageGb}GB${listing.ramGb ? ` / ${listing.ramGb}GB RAM` : ''}, Color: ${listing.color.en}, Condition: ${formatCondition(listing.condition, 'en')}${listing.usedUnitCode ? `, Code: ${listing.usedUnitCode}` : ''}) listed at ${formatSdg(listing.priceSdg, 'en')} on Sudan Phones.${listing.acceptsTradeIn || store.acceptsTradeIn ? ' Is trade-in available?' : ''} Is it still available?`
+      ? `السلام عليكم ${store.name.ar}، أستفسر عن هاتف ${listing.arabicBrandPrefix} ${listing.model} (${listing.storageGb}GB${listing.ramGb ? ` / ${listing.ramGb}GB RAM` : ''}، اللون: ${listing.color.ar}، الحالة: ${formatCondition(listing.condition, 'ar')}${listing.usedUnitCode ? `، كود: ${listing.usedUnitCode}` : ''}) بسعر ${formatSdg(listing.priceSdg, 'ar')} المعروض في تطبيق موبايلي.${listing.acceptsTradeIn || store.acceptsTradeIn ? ' هل الاستبدال (Trade-In) متاح؟' : ''} هل الجهاز متوفر حالياً؟`
+      : `Hello ${store.name.en}, I am inquiring about ${listing.model} (${listing.storageGb}GB${listing.ramGb ? ` / ${listing.ramGb}GB RAM` : ''}, Color: ${listing.color.en}, Condition: ${formatCondition(listing.condition, 'en')}${listing.usedUnitCode ? `, Code: ${listing.usedUnitCode}` : ''}) listed at ${formatSdg(listing.priceSdg, 'en')} on Mobiely.${listing.acceptsTradeIn || store.acceptsTradeIn ? ' Is trade-in available?' : ''} Is it still available?`
     : lang === 'ar'
-      ? `السلام عليكم ${store.name.ar}، أرغب بالاستفسار عن الهواتف المتوفرة لديكم حالياً عبر تطبيق سودان فونز.`
-      : `Hello ${store.name.en}, I saw your verified store on Sudan Phones and would like to ask about available phones.`;
+      ? `السلام عليكم ${store.name.ar}، أرغب بالاستفسار عن الهواتف المتوفرة لديكم حالياً عبر تطبيق موبايلي.`
+      : `Hello ${store.name.en}, I saw your verified store on Mobiely and would like to ask about available phones.`;
 
   const DEFAULT_TEST_PHONE = '+249100090181';
   const resolvedPhone = (store.phone || DEFAULT_TEST_PHONE).replace(/\s+/g, '');
@@ -982,7 +982,7 @@ export function ContactSellerSheet({
 
           <p className="text-[11px] text-[#6B8276] text-center leading-relaxed">
             {lang === 'ar'
-              ? `الاستفسار حول: ${title} · سودان فونز لا يفرض رسوماً ولا يتيح الدفع داخل التطبيق — عاين الجهاز في المتجر قبل الشراء.`
+              ? `الاستفسار حول: ${title} · موبايلي لا يفرض رسوماً ولا يتيح الدفع داخل التطبيق — عاين الجهاز في المتجر قبل الشراء.`
               : `Inquiring about: ${title} · No in-app payments — always inspect the phone in person at the verified store.`}
           </p>
         </div>

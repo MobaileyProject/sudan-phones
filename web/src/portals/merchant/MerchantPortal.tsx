@@ -1432,8 +1432,8 @@ export function MerchantPortal() {
                             </p>
                             <p className="text-[11px] text-slate-500">
                               {lang === 'ar'
-                                ? 'عند تفعيل إعلان مموّل عبر إدارة سودان فونز، ستظهر هنا إحصائيات المشاهدات والنقرات ومعدل النقر (CTR) تلقائياً.'
-                                : 'Once an app-open ad is activated by Sudan Phones Admin, impressions, clicks, and CTR will appear here automatically.'}
+                                ? 'عند تفعيل إعلان مموّل عبر إدارة موبايلي، ستظهر هنا إحصائيات المشاهدات والنقرات ومعدل النقر (CTR) تلقائياً.'
+                                : 'Once an app-open ad is activated by Mobiely Admin, impressions, clicks, and CTR will appear here automatically.'}
                             </p>
                           </div>
                         ) : (
@@ -2780,7 +2780,7 @@ export function MerchantPortal() {
 
             <div className="p-6 rounded-2xl border-2 border-[#0F6B5D] bg-gradient-to-b from-teal-50/50 to-white space-y-3">
               <p className="text-xs font-bold text-[#0F6B5D] tracking-wide">
-                {lang === 'ar' ? 'سودان فونز · Sudan Phones' : 'Sudan Phones · سودان فونز'}
+                {lang === 'ar' ? 'موبايلي · Mobiely' : 'Mobiely · موبايلي'}
               </p>
               <h3 className="text-lg font-extrabold text-slate-900">
                 {tText(activeMerchantStore.name, lang)}

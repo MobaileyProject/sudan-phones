@@ -417,8 +417,8 @@ export function StoreInAppChatSheet({
               </p>
               <p className="text-[11px] text-[#5E7669] leading-relaxed">
                 {lang === 'ar'
-                  ? 'اسأل عن التوفر أو الضمان أو الاستبدال داخل التطبيق دون الحاجة لمغادرة سودان فونز.'
-                  : 'Ask about availability, warranty, or trade-in right inside Sudan Phones.'}
+                  ? 'اسأل عن التوفر أو الضمان أو الاستبدال داخل التطبيق دون الحاجة لمغادرة موبايلي.'
+                  : 'Ask about availability, warranty, or trade-in right inside Mobiely.'}
               </p>
             </div>
           )}
