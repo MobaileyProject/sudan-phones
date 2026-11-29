@@ -43,7 +43,7 @@ async function startSocket() {
     auth: authState,
     logger,
     printQRInTerminal: false,
-    browser: ['Sudan Phones OTP', 'Chrome', '1.0.0'],
+    browser: ['Mobiely OTP', 'Chrome', '1.0.0'],
     syncFullHistory: false,
     markOnlineOnConnect: false,
   });

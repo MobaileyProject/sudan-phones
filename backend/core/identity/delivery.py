@@ -11,7 +11,7 @@ from core.common.domain import require
 def deliver_otp(destination, code):
     if "@" in destination:
         delivered = send_mail(
-            "Souq Phone verification",
+            "Mobiely | موبايلي - Verification Code",
             f"رمز التحقق / Verification code: {code}\nصالح لمدة 30 دقيقة / Expires in 30 minutes.",
             settings.DEFAULT_FROM_EMAIL,
             [destination],
@@ -21,7 +21,7 @@ def deliver_otp(destination, code):
         return
     if settings.WHATSAPP_WEB_BRIDGE_URL:
         message = (
-            f"*Sudan Phones | سوق فون*\n\n"
+            f"*Mobiely | موبايلي*\n\n"
             f"رمز التحقق الخاص بك:\n"
             f"```{code}```\n\n"
             f"Your verification code:\n"
