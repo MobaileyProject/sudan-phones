@@ -21,9 +21,13 @@ def deliver_otp(destination, code):
         return
     if settings.WHATSAPP_WEB_BRIDGE_URL:
         message = (
-            f"رمز التحقق الخاص بك في سوق فون هو: {code}\n"
-            f"Your Sudan Phones verification code is: {code}\n"
-            f"صالح لمدة 30 دقيقة / Expires in 30 minutes."
+            f"*Sudan Phones | سوق فون*\n\n"
+            f"رمز التحقق الخاص بك:\n"
+            f"```{code}```\n\n"
+            f"Your verification code:\n"
+            f"*{code}*\n\n"
+            f"⏳ صالح لمدة 30 دقيقة • Valid for 30 minutes\n"
+            f"🔒 لا تشارك هذا الرمز مع أي شخص • Do not share this code with anyone."
         )
         headers = {"Content-Type": "application/json"}
         if settings.WHATSAPP_WEB_BRIDGE_SECRET:
