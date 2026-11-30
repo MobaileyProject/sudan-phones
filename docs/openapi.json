@@ -2810,6 +2810,15 @@
         ],
         "type": "string"
       },
+      "PlatformEnum": {
+        "description": "* `android` - android\n* `ios` - ios\n* `web` - web",
+        "enum": [
+          "android",
+          "ios",
+          "web"
+        ],
+        "type": "string"
+      },
       "PriceAlertData": {
         "properties": {
           "created_at": {
@@ -3413,6 +3422,49 @@
           "name",
           "opening_hours",
           "verified"
+        ],
+        "type": "object"
+      },
+      "PushTokenData": {
+        "properties": {
+          "registered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "registered"
+        ],
+        "type": "object"
+      },
+      "PushTokenInputRequest": {
+        "properties": {
+          "platform": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformEnum"
+              }
+            ],
+            "default": "android"
+          },
+          "token": {
+            "maxLength": 512,
+            "minLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "PushTokenResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PushTokenData"
+          }
+        },
+        "required": [
+          "data"
         ],
         "type": "object"
       },
@@ -19922,7 +19974,7 @@
         "x-phase": "P5"
       },
       "post": {
-        "description": "Submit a product review for a listing and recalculate model aggregate. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Submit a product review for a listing and recalculate model aggregate. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_094",
         "parameters": [
           {
@@ -20234,12 +20286,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Submit a product review for a listing and recalculate model aggregate",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-094",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
@@ -22279,7 +22336,7 @@
     },
     "/api/v1/me/chats": {
       "get": {
-        "description": "List buyer chat threads with stores. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "List buyer chat threads with stores. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_100",
         "parameters": [
           {
@@ -22563,18 +22620,23 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "List buyer chat threads with stores",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-100",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
     "/api/v1/me/chats/{thread_key}/read": {
       "post": {
-        "description": "Mark a buyer store chat thread and its notifications as read. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Mark a buyer store chat thread and its notifications as read. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_116",
         "parameters": [
           {
@@ -22866,12 +22928,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Mark a buyer store chat thread and its notifications as read",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-116",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
@@ -24393,6 +24460,321 @@
           "P5"
         ],
         "x-api-id": "API-099",
+        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-phase": "P5"
+      }
+    },
+    "/api/v1/me/push-token": {
+      "post": {
+        "description": "Register a device FCM push notification token for closed-app alerts. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "operationId": "api_117",
+        "parameters": [
+          {
+            "description": "Arabic default; supports ar/en.",
+            "in": "header",
+            "name": "Accept-Language",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenInputRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenInputRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenInputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushTokenResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "",
+            "headers": {
+              "Cache-Control": {
+                "description": "no-store",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Language": {
+                "description": "Resolved ar/en response language.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Server-generated request UUID.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Register a device FCM push notification token for closed-app alerts",
+        "tags": [
+          "P5"
+        ],
+        "x-api-id": "API-117",
         "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
         "x-phase": "P5"
       }
@@ -27490,7 +27872,7 @@
     },
     "/api/v1/reports": {
       "post": {
-        "description": "Submit a customer report against a visible listing or store. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Submit a customer report against a visible listing or store. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_076",
         "parameters": [
           {
@@ -27794,12 +28176,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Submit a customer report against a visible listing or store",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-076",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
@@ -37571,7 +37958,7 @@
     },
     "/api/v1/stores/{id}/messages": {
       "get": {
-        "description": "Fetch direct chat messages between buyer and store. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Fetch direct chat messages between buyer and store. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_101",
         "parameters": [
           {
@@ -37863,16 +38250,21 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Fetch direct chat messages between buyer and store",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-101",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       },
       "post": {
-        "description": "Send a buyer message to a verified store and notify the store. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Send a buyer message to a verified store and notify the store. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_102",
         "parameters": [
           {
@@ -38184,12 +38576,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Send a buyer message to a verified store and notify the store",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-102",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },

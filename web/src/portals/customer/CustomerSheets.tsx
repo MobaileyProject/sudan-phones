@@ -713,7 +713,7 @@ export function ContactSellerSheet({
   onClose: () => void;
   onOpenInAppChat?: (listing: Listing | null, store: Store) => void;
 }) {
-  const { lang, recordContactClick, fetchContactMethods, pushToast, sim } = usePrototype();
+  const { lang, session, recordContactClick, fetchContactMethods, pushToast, sim } = usePrototype();
   const [handoff, setHandoff] = useState<'none' | 'whatsapp' | 'call' | 'cancelled' | 'unavailable'>('none');
   const [liveContact, setLiveContact] = useState<{ phone_url: string; whatsapp_url: string } | null>(null);
   const hasCountedRef = React.useRef(false);
@@ -757,6 +757,13 @@ export function ContactSellerSheet({
   const resolvedWhatsapp = (store.whatsapp || store.phone || DEFAULT_TEST_PHONE).replace(/[^\d]/g, '');
 
   const triggerContact = async (channel: 'whatsapp' | 'call') => {
+    if (channel === 'whatsapp' && !session.authenticated) {
+      pushToast('warning', {
+        ar: 'يرجى تسجيل الدخول أولاً للتواصل عبر واتساب.',
+        en: 'Please sign in first to send a WhatsApp message.',
+      });
+      return;
+    }
     if (store.contactAvailable === false || (channel === 'whatsapp' && sim.submissionOutcome === 'failure')) {
       setHandoff('unavailable');
       return;

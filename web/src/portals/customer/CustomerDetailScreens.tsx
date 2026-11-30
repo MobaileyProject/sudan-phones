@@ -76,6 +76,7 @@ export function CustomerListingDetails({
   onCompareDetailed,
   onOpenListing,
   onContactSeller,
+  onRequireSignIn,
   hasPriceAlert,
   onTogglePriceAlert,
   inCompareTray,
@@ -88,6 +89,7 @@ export function CustomerListingDetails({
   onCompareDetailed: (listingId: string) => void;
   onOpenListing: (id: string) => void;
   onContactSeller: (listing: Listing, store: Store) => void;
+  onRequireSignIn?: () => void;
   hasPriceAlert?: boolean;
   onTogglePriceAlert?: (listing: Listing) => void;
   inCompareTray?: boolean;
@@ -95,6 +97,8 @@ export function CustomerListingDetails({
 }) {
   const {
     lang,
+    session,
+    isLoadingLive,
     listings,
     publicListings,
     cachedPublicListings,
@@ -117,6 +121,28 @@ export function CustomerListingDetails({
   const [specsSheetOpen, setSpecsSheetOpen] = useState(false);
   const [rateProductOpen, setRateProductOpen] = useState(false);
   const [reportListingOpen, setReportListingOpen] = useState(false);
+  const openRateProduct = () => {
+    if (!session.authenticated) {
+      pushToast('warning', {
+        ar: 'يرجى تسجيل الدخول أولاً لتقييم المنتج.',
+        en: 'Please sign in first to rate this product.',
+      });
+      onRequireSignIn?.();
+      return;
+    }
+    setRateProductOpen(true);
+  };
+  const openReportListing = () => {
+    if (!session.authenticated) {
+      pushToast('warning', {
+        ar: 'يرجى تسجيل الدخول أولاً لإرسال بلاغ.',
+        en: 'Please sign in first to submit a report.',
+      });
+      onRequireSignIn?.();
+      return;
+    }
+    setReportListingOpen(true);
+  };
   const [galleryUnlocked, setGalleryUnlocked] = useState(false);
 
   const hasReportedListing = customerReports.some(
@@ -148,6 +174,33 @@ export function CustomerListingDetails({
 
   const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft;
   const ForwardChevron = lang === 'ar' ? ChevronLeft : ChevronRight;
+
+  // Loading State while initial marketplace data is still fetching (e.g. cold-start QR / deep-link)
+  if (isLoadingLive && (!listing || !store)) {
+    return (
+      <div className="store-clay flex flex-col h-full">
+        <div className="sticky top-0 z-20 flex items-center gap-3 h-[60px] px-4 clay-topbar">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={lang === 'ar' ? 'رجوع' : 'Back'}
+            className="clay-pill clay-focus-ring w-11 h-11 rounded-full flex items-center justify-center text-[#172B20]"
+          >
+            <BackIcon className="w-5 h-5" />
+          </button>
+          <span className="text-sm font-bold text-[#172B20]">
+            {lang === 'ar' ? 'تفاصيل الإعلان' : 'Listing Details'}
+          </span>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+          <div className="w-10 h-10 rounded-full border-[3px] border-[#0F6B5D]/20 border-t-[#0F6B5D] animate-spin" />
+          <p className="text-xs font-semibold text-[#5E7669]">
+            {lang === 'ar' ? 'جاري تحميل العرض...' : 'Loading listing...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Unavailable / Removed Listing State
   if (!listing || !store || !isAvailablePublicly) {
@@ -248,7 +301,7 @@ export function CustomerListingDetails({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setReportListingOpen(true)}
+                    onClick={openReportListing}
                     aria-label={lang === 'ar' ? 'الإبلاغ عن الإعلان' : 'Report listing'}
                     title={lang === 'ar' ? 'الإبلاغ عن الإعلان' : 'Report listing'}
                     className={`clay-pill clay-focus-ring w-8 h-8 rounded-full flex items-center justify-center ${
@@ -423,7 +476,7 @@ export function CustomerListingDetails({
               return (
                 <button
                   type="button"
-                  onClick={() => setRateProductOpen(true)}
+                  onClick={openRateProduct}
                   className="clay-pill clay-focus-ring px-2.5 py-1 rounded-full shrink-0"
                   title={
                     lang === 'ar'
@@ -800,7 +853,7 @@ export function CustomerListingDetails({
                 }
                 summary={productSummary}
                 rateButtonLabel={lang === 'ar' ? 'قيّم المنتج' : 'Rate Product'}
-                onOpenRateSheet={() => setRateProductOpen(true)}
+                onOpenRateSheet={openRateProduct}
               />
 
               {/* Read-Only Aggregated Model Rating derived from all linked product ratings */}
@@ -882,7 +935,7 @@ export function CustomerListingDetails({
         <div className="px-4 pt-3.5">
           <button
             type="button"
-            onClick={() => setReportListingOpen(true)}
+            onClick={openReportListing}
             className="w-full clay-pill clay-focus-ring h-11 px-4 rounded-full flex items-center justify-between gap-2 text-xs font-bold text-[#9E222A] hover:text-[#7E181F]"
           >
             <span className="inline-flex items-center gap-2 min-w-0">
@@ -1106,15 +1159,19 @@ export function CustomerStoreProfile({
   onOpenListing,
   onContactStore,
   onChatInApp,
+  onRequireSignIn,
 }: {
   storeId: string;
   onBack: () => void;
   onOpenListing: (listingId: string) => void;
   onContactStore: (store: Store) => void;
   onChatInApp?: (store: Store) => void;
+  onRequireSignIn?: () => void;
 }) {
   const {
     lang,
+    session,
+    isLoadingLive,
     getStoreById,
     publicListings,
     getStoreRatingSummary,
@@ -1128,6 +1185,28 @@ export function CustomerStoreProfile({
   const [condFilter, setCondFilter] = useState<'all' | 'new' | 'used'>('all');
   const [rateStoreOpen, setRateStoreOpen] = useState(false);
   const [reportStoreOpen, setReportStoreOpen] = useState(false);
+  const openRateStore = () => {
+    if (!session.authenticated) {
+      pushToast('warning', {
+        ar: 'يرجى تسجيل الدخول أولاً لتقييم المتجر.',
+        en: 'Please sign in first to rate this store.',
+      });
+      onRequireSignIn?.();
+      return;
+    }
+    setRateStoreOpen(true);
+  };
+  const openReportStore = () => {
+    if (!session.authenticated) {
+      pushToast('warning', {
+        ar: 'يرجى تسجيل الدخول أولاً لإرسال بلاغ.',
+        en: 'Please sign in first to submit a report.',
+      });
+      onRequireSignIn?.();
+      return;
+    }
+    setReportStoreOpen(true);
+  };
 
   const hasReportedStore = customerReports.some(
     (r) => r.targetType === 'store' && r.targetId === storeId && r.status === 'open'
@@ -1157,6 +1236,32 @@ export function CustomerStoreProfile({
   }, [storeAllListings, condFilter, query]);
 
   const storeRatingSummary = getStoreRatingSummary(storeId);
+
+  if (isLoadingLive && !store) {
+    return (
+      <div className="store-clay flex flex-col h-full">
+        <div className="flex items-center gap-3 h-[60px] px-4 clay-topbar">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={lang === 'ar' ? 'رجوع' : 'Back'}
+            className="clay-pill clay-focus-ring w-11 h-11 rounded-full flex items-center justify-center text-[#172B20]"
+          >
+            <BackIcon className="w-5 h-5" />
+          </button>
+          <span className="text-sm font-bold text-[#172B20]">
+            {lang === 'ar' ? 'ملف المتجر' : 'Store Profile'}
+          </span>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+          <div className="w-10 h-10 rounded-full border-[3px] border-[#0F6B5D]/20 border-t-[#0F6B5D] animate-spin" />
+          <p className="text-xs font-semibold text-[#5E7669]">
+            {lang === 'ar' ? 'جاري فتح المتجر...' : 'Opening store...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (!store || store.verificationStatus !== 'verified') {
     return (
@@ -1236,7 +1341,7 @@ export function CustomerStoreProfile({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setReportStoreOpen(true)}
+                    onClick={openReportStore}
                     aria-label={lang === 'ar' ? 'الإبلاغ عن المتجر' : 'Report store'}
                     title={lang === 'ar' ? 'الإبلاغ عن المتجر' : 'Report store'}
                     className={`clay-pill clay-focus-ring w-11 h-11 rounded-full flex items-center justify-center ${
@@ -1263,7 +1368,7 @@ export function CustomerStoreProfile({
               </div>
               <button
                 type="button"
-                onClick={() => setRateStoreOpen(true)}
+                onClick={openRateStore}
                 className="clay-pill clay-focus-ring px-2.5 py-1 rounded-full shrink-0"
               >
                 <CompactStarRating
@@ -1352,7 +1457,7 @@ export function CustomerStoreProfile({
 
           <button
             type="button"
-            onClick={() => setReportStoreOpen(true)}
+            onClick={openReportStore}
             className="w-full clay-pill clay-focus-ring h-11 px-4 rounded-full text-xs font-bold text-[#9E222A] hover:text-[#7E181F] flex items-center justify-center gap-2"
           >
             <Flag className="w-3.5 h-3.5 shrink-0" />
@@ -1377,7 +1482,7 @@ export function CustomerStoreProfile({
             }
             summary={storeRatingSummary}
             rateButtonLabel={lang === 'ar' ? 'قيّم المتجر' : 'Rate Store'}
-            onOpenRateSheet={() => setRateStoreOpen(true)}
+            onOpenRateSheet={openRateStore}
           />
         </div>
 

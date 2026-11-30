@@ -752,6 +752,11 @@ export const api = {
     apiRequest<{ data: { deleted: boolean } }>(`/api/v1/admin/catalog/models/${id}`, { method: 'DELETE' }),
 
   // Sponsored App-Open Ads (Public + Merchant + Admin)
+  registerPushToken: (token: string, platform: 'android' | 'ios' | 'web' = 'android') =>
+    apiRequest<{ data: { registered: boolean } }>('/api/v1/me/push-token', {
+      method: 'POST',
+      body: { token, platform },
+    }),
   getActiveAds: (city?: string) =>
     apiRequest<{ data: ApiSponsoredAd[] }>('/api/v1/ads/active', {
       query: city && city !== 'all' ? { city } : undefined,

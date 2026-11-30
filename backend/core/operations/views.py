@@ -5,6 +5,7 @@ from core.common.views import DomainView, contract
 from core.common.serializers import PageQuery, AcceptedResponse
 from . import ads as ads_services
 from . import engagement
+from . import push as push_services
 from . import services
 from .serializers import (
     RoleInput,
@@ -38,6 +39,8 @@ from .serializers import (
     PriceAlertInput,
     PriceAlertResponse,
     PriceAlertListResponse,
+    PushTokenInput,
+    PushTokenResponse,
     DeleteFlagResponse,
     NotificationListResponse,
     ReadFlagResponse,
@@ -261,10 +264,9 @@ class ModelRatingsView(DomainView):
 
 
 class ReportCreateView(DomainView):
-    permission_classes = [AllowAny]
     throttle_classes = [ReportThrottle]
 
-    @contract("API-076", "P5", request=ReportInput, response=ReportResponse, auth=[])
+    @contract("API-076", "P5", request=ReportInput, response=ReportResponse)
     def post(self, request):
         return Response(
             ReportResponse(
@@ -383,7 +385,8 @@ class AllProductRatingsView(DomainView):
 
 
 class ListingRatingsView(DomainView):
-    permission_classes = [AllowAny]
+    def get_permissions(self):
+        return [AllowAny()] if self.request.method == "GET" else [IsAuthenticated()]
 
     @contract("API-093", "P5", response=ProductRatingListResponse, auth=[])
     def get(self, request, id):
@@ -392,7 +395,7 @@ class ListingRatingsView(DomainView):
         )
 
     @contract(
-        "API-094", "P5", request=RatingInput, response=ProductRatingCreateResponse, auth=[]
+        "API-094", "P5", request=RatingInput, response=ProductRatingCreateResponse
     )
     def post(self, request, id):
         payload = engagement.submit_listing_rating(
@@ -472,10 +475,26 @@ class NotificationsReadView(DomainView):
         )
 
 
-class BuyerChatsView(DomainView):
+class PushTokenView(DomainView):
     permission_classes = [AllowAny]
 
-    @contract("API-100", "P5", response=ChatThreadListResponse, auth=[])
+    @contract("API-117", "P5", request=PushTokenInput, response=PushTokenResponse, auth=[])
+    def post(self, request):
+        return Response(
+            PushTokenResponse(
+                {
+                    "data": push_services.register_push_token(
+                        request.user,
+                        self.validated(PushTokenInput, request.data),
+                        _visitor_id(request),
+                    )
+                }
+            ).data
+        )
+
+
+class BuyerChatsView(DomainView):
+    @contract("API-100", "P5", response=ChatThreadListResponse)
     def get(self, request):
         return Response(
             ChatThreadListResponse(
@@ -485,9 +504,7 @@ class BuyerChatsView(DomainView):
 
 
 class BuyerChatReadView(DomainView):
-    permission_classes = [AllowAny]
-
-    @contract("API-116", "P5", response=ReadFlagResponse, auth=[])
+    @contract("API-116", "P5", response=ReadFlagResponse)
     def post(self, request, thread_key):
         return Response(
             ReadFlagResponse(
@@ -501,9 +518,7 @@ class BuyerChatReadView(DomainView):
 
 
 class StoreMessagesView(DomainView):
-    permission_classes = [AllowAny]
-
-    @contract("API-101", "P5", response=StoreMessageListResponse, auth=[])
+    @contract("API-101", "P5", response=StoreMessageListResponse)
     def get(self, request, id):
         return Response(
             StoreMessageListResponse(
@@ -520,7 +535,6 @@ class StoreMessagesView(DomainView):
         "P5",
         request=StoreMessageInput,
         response=StoreMessageSendResponse,
-        auth=[],
     )
     def post(self, request, id):
         locale = getattr(request, "api_locale", "ar")

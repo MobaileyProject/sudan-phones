@@ -4,6 +4,7 @@ import {
   initSystemNotifications,
   listenSystemNotificationTaps,
   showSystemMessageNotification,
+  subscribePushToken,
 } from '../lib/systemNotifications';
 import {
   AdAnalyticsMetadata,
@@ -913,7 +914,9 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         api.getPriceAlerts().catch(() => null),
         (messagingMode === 'merchant'
           ? api.getMyStoreChats()
-          : api.getMyBuyerChats()
+          : session.authenticated
+            ? api.getMyBuyerChats()
+            : Promise.resolve(null)
         ).catch(() => null),
       ]);
       if (lastPollIdentityRef.current !== identitySnapshot) return;
@@ -1130,17 +1133,73 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   }, [pollIdentity, refreshMessagingAndNotifications]);
 
   useEffect(() => {
-    if (session.authenticated) {
-      void initSystemNotifications();
-    }
-  }, [session.authenticated]);
+    const handleIncomingUrl = (rawUrl?: string | null) => {
+      if (!rawUrl) return;
+      try {
+        const parsed = new URL(rawUrl);
+        const storeParam = parsed.searchParams.get('store');
+        const listingParam = parsed.searchParams.get('listing');
+        if (storeParam) {
+          setPortal('customer');
+          setCustomerDeepLinkStoreId(storeParam);
+          return;
+        }
+        if (listingParam) {
+          setPortal('customer');
+          setCustomerDeepLinkListingId(listingParam);
+          return;
+        }
+        if (parsed.protocol === 'sd.sudanphones.app:') {
+          const segments = `${parsed.hostname}${parsed.pathname}`.split('/').filter(Boolean);
+          if (segments[0] === 'store' && segments[1]) {
+            setPortal('customer');
+            setCustomerDeepLinkStoreId(segments[1]);
+          } else if (segments[0] === 'listing' && segments[1]) {
+            setPortal('customer');
+            setCustomerDeepLinkListingId(segments[1]);
+          }
+        }
+      } catch {
+        // Ignore malformed deep link URL
+      }
+    };
+
+    CapApp.getLaunchUrl()
+      .then((launch) => handleIncomingUrl(launch?.url))
+      .catch(() => {});
+
+    let urlOpenHandle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('appUrlOpen', ({ url }) => {
+      handleIncomingUrl(url);
+    })
+      .then((h) => {
+        urlOpenHandle = h;
+      })
+      .catch(() => {});
+
+    return () => {
+      urlOpenHandle?.remove().catch(() => {});
+    };
+  }, []);
 
   useEffect(() => {
-    return listenSystemNotificationTaps(({ threadKey }) => {
-      dismissTopMessageAlert();
-      requestOpenMessages(threadKey || null);
+    void initSystemNotifications();
+    return subscribePushToken((token) => {
+      api.registerPushToken(token, 'android').catch(() => {});
     });
-  }, [dismissTopMessageAlert, requestOpenMessages]);
+  }, [session.authenticated, session.user_id]);
+
+  useEffect(() => {
+    return listenSystemNotificationTaps(
+      ({ threadKey }) => {
+        dismissTopMessageAlert();
+        requestOpenMessages(threadKey || null);
+      },
+      () => {
+        void refreshMessagingAndNotifications();
+      }
+    );
+  }, [dismissTopMessageAlert, requestOpenMessages, refreshMessagingAndNotifications]);
 
   const messagesUnreadCount = useMemo(
     () => chatThreads.reduce((sum, t) => sum + Number(t.unread_count || 0), 0),
@@ -1264,6 +1323,13 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
 
   const submitProductRating = useCallback(
     (listingId: string, rating: number, authorName: string, comment?: string) => {
+      if (!session.authenticated) {
+        pushToast('warning', {
+          ar: 'يرجى تسجيل الدخول بحسابك أولاً لإضافة تقييم.',
+          en: 'Please sign in with your account first to submit a rating.',
+        });
+        return;
+      }
       const targetListing = listings.find((l) => l.id === listingId);
       const targetStore = targetListing ? stores.find((s) => s.id === targetListing.storeId) : undefined;
       const resolvedAuthor = authorName.trim() || me?.name || 'Customer';
@@ -1317,6 +1383,13 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       details?: string;
       reporterContact?: string;
     }) => {
+      if (!session.authenticated) {
+        pushToast('warning', {
+          ar: 'يرجى تسجيل الدخول بحسابك أولاً لإرسال بلاغ.',
+          en: 'Please sign in with your account first to submit a report.',
+        });
+        return;
+      }
       api
         .submitReport({
           target_type: payload.targetType,

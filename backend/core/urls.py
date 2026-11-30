@@ -90,6 +90,7 @@ urlpatterns += [
     path("me/alerts/<int:id>", operations.PriceAlertDetailView.as_view()),
     path("me/notifications", operations.NotificationsView.as_view()),
     path("me/notifications/read", operations.NotificationsReadView.as_view()),
+    path("me/push-token", operations.PushTokenView.as_view()),
     path("me/chats", operations.BuyerChatsView.as_view()),
     path(
         "me/chats/<str:thread_key>/read",
