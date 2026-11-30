@@ -35,15 +35,17 @@ class PasswordField(serializers.CharField):
 
 
 class RegisterInput(StrictSerializer):
-    phone = InternationalPhoneField()
+    phone = InternationalPhoneField(required=False, allow_blank=True, default="")
     password = PasswordField()
     name = serializers.CharField(max_length=150)
-    email = serializers.EmailField(required=False)
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
     channel = serializers.ChoiceField(choices=["whatsapp", "email"], default="whatsapp")
 
     def validate(self, attrs):
         if attrs["channel"] == "email" and not attrs.get("email"):
             raise serializers.ValidationError("Email required.")
+        if attrs["channel"] == "whatsapp" and not attrs.get("phone"):
+            raise serializers.ValidationError("Phone required.")
         return attrs
 
 

@@ -418,8 +418,9 @@ export function CustomerApp() {
     store: Store | null;
   }>({ listing: null, store: null });
 
-  // App-Open Sponsored Ad Overlay (runs only when the main app opens, never on the welcome/auth first screen)
-  const [openAd, setOpenAd] = useState<SponsoredAd | null>(null);
+  // App-Open Sponsored Ad Queue (up to 2 active ads shown sequentially on app start, never on welcome/auth screen)
+  const [openAdQueue, setOpenAdQueue] = useState<SponsoredAd[]>([]);
+  const openAd = openAdQueue[0] ?? null;
   const hasShownOpenAdRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -431,16 +432,20 @@ export function CustomerApp() {
 
     const cityMatched =
       selectedCity !== 'all'
-        ? activeOpenAds.find((a) => a.targetCity === selectedCity)
-        : undefined;
-    const chosen =
-      cityMatched ||
-      activeOpenAds.find((a) => a.targetCity === 'all') ||
-      activeOpenAds[0];
-    if (!chosen) return;
+        ? activeOpenAds.filter((a) => a.targetCity === selectedCity)
+        : [];
+    const generalAds = activeOpenAds.filter((a) => a.targetCity === 'all');
+    const ordered: SponsoredAd[] = [];
+    for (const candidate of [...cityMatched, ...generalAds, ...activeOpenAds]) {
+      if (!ordered.some((existing) => existing.id === candidate.id)) {
+        ordered.push(candidate);
+      }
+      if (ordered.length >= 2) break;
+    }
+    if (ordered.length === 0) return;
 
     hasShownOpenAdRef.current = true;
-    setOpenAd(chosen);
+    setOpenAdQueue(ordered);
   }, [
     entryScreen,
     isLoadingLive,
@@ -462,7 +467,7 @@ export function CustomerApp() {
     let listenerHandle: { remove: () => Promise<void> } | null = null;
     const handleBack = () => {
       if (openAd) {
-        setOpenAd(null);
+        setOpenAdQueue((prev) => prev.slice(1));
         return;
       }
       if (chatTarget.store) {
@@ -1112,7 +1117,7 @@ export function CustomerApp() {
                 <button
                   type="button"
                   onClick={() => setEntryScreen('welcome')}
-                  aria-label={lang === 'ar' ? 'سودان فونز' : 'Sudan Phones'}
+                  aria-label={lang === 'ar' ? 'موبايلي' : 'Mobiely'}
                   className="clay-primary-btn clay-focus-ring w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
                 >
                   <Smartphone className="w-4 h-4 stroke-[2.2]" />
@@ -1123,7 +1128,7 @@ export function CustomerApp() {
                     onClick={() => setEntryScreen('welcome')}
                     className="block text-[14px] font-bold text-[#172B20] leading-tight truncate text-start hover:text-[#0F6B5D] transition-colors"
                   >
-                    {lang === 'ar' ? 'سودان فونز' : 'Sudan Phones'}
+                    {lang === 'ar' ? 'موبايلي' : 'Mobiely'}
                   </button>
                   <button
                     type="button"
@@ -1788,7 +1793,7 @@ export function CustomerApp() {
                   <p className="text-xs text-[#637B6E] mt-0.5">
                     {lang === 'ar'
                       ? 'متاجر فعلية تم التحقق من هويتها وعناوينها'
-                      : 'Physical retail stores verified by Sudan Phones'}
+                      : 'Physical retail stores verified by Mobiely'}
                   </p>
                 </div>
                 <button
@@ -2031,9 +2036,9 @@ export function CustomerApp() {
         <CustomerStartupOverlay />
         <AppOpenAdOverlay
           ad={openAd}
-          onDismiss={() => setOpenAd(null)}
+          onDismiss={() => setOpenAdQueue((prev) => prev.slice(1))}
           onAction={(ad) => {
-            setOpenAd(null);
+            setOpenAdQueue([]);
             setEntryScreen(null);
             if (ad.listingId) {
               navigateTo({ kind: 'listing', listingId: ad.listingId });

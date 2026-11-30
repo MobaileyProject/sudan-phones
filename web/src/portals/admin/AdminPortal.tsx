@@ -491,7 +491,7 @@ export function AdminPortal() {
                 </div>
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    {lang === 'ar' ? 'تسجيل دخول إدارة سودان فونز' : 'Sudan Phones Admin Sign-In'}
+                    {lang === 'ar' ? 'تسجيل دخول إدارة موبايلي' : 'Mobiely Admin Sign-In'}
                   </h2>
                   <p className="text-xs text-slate-500">
                     {lang === 'ar'
@@ -590,7 +590,7 @@ export function AdminPortal() {
             </button>
             <div className="min-w-0">
               <h1 className="text-sm font-bold text-slate-900 truncate">
-                {lang === 'ar' ? 'إدارة عمليات سودان فونز' : 'Sudan Phones Platform Operations'}
+                {lang === 'ar' ? 'إدارة عمليات موبايلي' : 'Mobiely Platform Operations'}
               </h1>
               <p className="text-[11px] text-slate-500 truncate">
                 {tText(activeAdminUser.name, lang)} · {tText(activeAdminRole.name, lang)}

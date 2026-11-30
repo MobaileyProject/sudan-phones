@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'sd.sudanphones.app',
-  appName: 'Sudan Phones',
+  appName: 'Mobiely',
   webDir: 'dist',
   server: {
     androidScheme: 'http',

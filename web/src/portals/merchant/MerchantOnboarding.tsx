@@ -620,7 +620,7 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
         <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              {lang === 'ar' ? 'توثيق متجرك على سودان فونز' : 'Verify Your Store on Sudan Phones'}
+              {lang === 'ar' ? 'توثيق متجرك على موبايلي' : 'Verify Your Store on Mobiely'}
             </h2>
             <p className="text-sm text-slate-600 mt-1 leading-relaxed">
               {lang === 'ar'

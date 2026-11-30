@@ -533,7 +533,7 @@ class AdminAdInput(StrictSerializer):
         choices=["active", "paused", "scheduled", "ended"], default="active"
     )
     priority = serializers.IntegerField(min_value=1, max_value=100, default=50)
-    skip_delay_sec = serializers.IntegerField(min_value=0, max_value=10, default=3)
+    skip_delay_sec = serializers.IntegerField(min_value=0, max_value=30, default=3)
     paid_amount_sdg = serializers.DecimalField(
         max_digits=14, decimal_places=2, required=False, default=0
     )
@@ -562,7 +562,7 @@ class AdminAdPatchInput(StrictSerializer):
         choices=["active", "paused", "scheduled", "ended"], required=False
     )
     priority = serializers.IntegerField(min_value=1, max_value=100, required=False)
-    skip_delay_sec = serializers.IntegerField(min_value=0, max_value=10, required=False)
+    skip_delay_sec = serializers.IntegerField(min_value=0, max_value=30, required=False)
     paid_amount_sdg = serializers.DecimalField(
         max_digits=14, decimal_places=2, required=False
     )

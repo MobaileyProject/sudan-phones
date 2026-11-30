@@ -88,8 +88,8 @@ export async function showSystemMessageNotification(opts: {
             title,
             body,
             channelId: MESSAGES_CHANNEL_ID,
-            smallIcon: 'ic_launcher',
-            largeIcon: 'ic_launcher',
+            smallIcon: 'ic_stat_mobiely',
+            iconColor: '#0E7490',
             autoCancel: true,
             extra: {
               threadKey: opts.threadKey || '',

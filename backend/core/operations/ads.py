@@ -58,6 +58,9 @@ def _ad_data(ad):
     }
 
 
+MAX_ACTIVE_APP_OPEN_ADS = 2
+
+
 def list_active_ads(city="all"):
     today = timezone.localdate()
     qs = (
@@ -76,7 +79,7 @@ def list_active_ads(city="all"):
         )
     else:
         ads = list(qs.order_by("-priority", "-pk"))
-    return [_ad_data(a) for a in ads]
+    return [_ad_data(a) for a in ads[:MAX_ACTIVE_APP_OPEN_ADS]]
 
 
 @transaction.atomic
@@ -228,6 +231,10 @@ def create_admin_ad(actor, data, actor_ip=None):
     if data.get("listing_id"):
         listing_obj = Listing.objects.filter(pk=data["listing_id"]).first()
     today = timezone.localdate()
+    target_status = data.get("status") or "active"
+    if target_status == "active":
+        active_count = SponsoredAd.objects.filter(status="active").count()
+        require(active_count < MAX_ACTIVE_APP_OPEN_ADS, "MAX_ACTIVE_ADS_REACHED", 409)
     ad = SponsoredAd.objects.create(
         store=store,
         listing=listing_obj,
@@ -241,9 +248,9 @@ def create_admin_ad(actor, data, actor_ip=None):
         badge_en=(data.get("badge_en") or "Sponsored").strip(),
         image_url=(data.get("image_url") or store.banner_url or "").strip(),
         target_city=(data.get("target_city") or "all").strip(),
-        status=data.get("status") or "active",
+        status=target_status,
         priority=max(1, min(100, int(data.get("priority") or 50))),
-        skip_delay_sec=max(0, min(10, int(data.get("skip_delay_sec") or 3))),
+        skip_delay_sec=max(0, min(30, int(data.get("skip_delay_sec") if data.get("skip_delay_sec") is not None else 3))),
         paid_amount_sdg=data.get("paid_amount_sdg") or 0,
         payment_status=data.get("payment_status") or "paid",
         payment_ref=(data.get("payment_ref") or "").strip(),
@@ -287,6 +294,9 @@ def update_admin_ad(actor, ad_id, data, actor_ip=None):
         if field in data:
             val = data[field]
             setattr(ad, field, val.strip() if isinstance(val, str) else val)
+    if data.get("status") == "active" and ad.status != "active":
+        active_count = SponsoredAd.objects.filter(status="active").exclude(pk=ad.pk).count()
+        require(active_count < MAX_ACTIVE_APP_OPEN_ADS, "MAX_ACTIVE_ADS_REACHED", 409)
     if "starts_at" in data:
         ad.starts_at = _parse_date(data["starts_at"], ad.starts_at)
     if "ends_at" in data:
