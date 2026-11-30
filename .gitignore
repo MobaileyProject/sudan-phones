@@ -6,6 +6,8 @@
 *.key
 *.keystore
 .demo-credentials.json
+*firebase-adminsdk*.json
+web/android/app/google-services.json
 
 # Python
 __pycache__/

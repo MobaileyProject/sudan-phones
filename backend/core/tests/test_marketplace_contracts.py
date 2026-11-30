@@ -697,3 +697,38 @@ class MarketplaceContractTests(InventoryFixture, TestCase):
         pub = APIClient().get("/api/v1/ads/active")
         self.assertEqual(pub.status_code, 200, pub.content)
         self.assertEqual(len(pub.data["data"]), 2)
+
+    def test_push_token_registration_and_chat_fcm_dispatch(self):
+        from unittest.mock import patch
+        from core.models import DevicePushToken
+
+        fake_fcm_token = "fcm_test_token_1234567890abcdef"
+        owner_client = APIClient()
+        owner_client.force_authenticate(self.owner)
+        reg = owner_client.post(
+            "/api/v1/me/push-token",
+            {"token": fake_fcm_token, "platform": "android"},
+            format="json",
+        )
+        self.assertEqual(reg.status_code, 200, reg.content)
+        self.assertTrue(reg.data["data"]["registered"])
+        self.assertTrue(
+            DevicePushToken.objects.filter(
+                user=self.owner, token=fake_fcm_token, platform="android"
+            ).exists()
+        )
+
+        # Sending a buyer message to the store schedules FCM push to the store owner's token
+        with patch("core.operations.push._deliver_fcm_multicast") as mock_fcm:
+            with self.captureOnCommitCallbacks(execute=True):
+                msg_res = self.buyer_client.post(
+                    f"/api/v1/stores/{self.store.pk}/messages",
+                    {"text": "Hello, is this phone still available?"},
+                    format="json",
+                )
+                self.assertEqual(msg_res.status_code, 201, msg_res.content)
+            self.assertEqual(mock_fcm.call_count, 1)
+            tokens_arg, title_arg, body_arg, data_arg = mock_fcm.call_args[0]
+            self.assertIn(fake_fcm_token, tokens_arg)
+            self.assertIn("Hello, is this phone", body_arg)
+            self.assertEqual(data_arg.get("type"), "new_message")

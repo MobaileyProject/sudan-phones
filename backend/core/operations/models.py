@@ -404,3 +404,18 @@ class SponsoredAdDailyStat(models.Model):
         indexes = [
             models.Index(fields=["ad", "day"]),
         ]
+
+
+class DevicePushToken(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="push_tokens",
+    )
+    visitor_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    token = models.CharField(max_length=512, unique=True)
+    platform = models.CharField(max_length=16, default="android")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)

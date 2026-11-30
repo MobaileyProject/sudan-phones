@@ -572,3 +572,16 @@ class AdminAdPatchInput(StrictSerializer):
     payment_ref = serializers.CharField(max_length=100, allow_blank=True, required=False)
     starts_at = serializers.CharField(max_length=32, required=False, allow_blank=True)
     ends_at = serializers.CharField(max_length=32, required=False, allow_blank=True)
+
+
+class PushTokenInput(StrictSerializer):
+    token = serializers.CharField(min_length=16, max_length=512)
+    platform = serializers.ChoiceField(choices=["android", "ios", "web"], default="android")
+
+
+class PushTokenData(serializers.Serializer):
+    registered = serializers.BooleanField()
+
+
+class PushTokenResponse(serializers.Serializer):
+    data = PushTokenData()

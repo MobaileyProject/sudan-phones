@@ -5,6 +5,7 @@ from core.common.views import DomainView, contract
 from core.common.serializers import PageQuery, AcceptedResponse
 from . import ads as ads_services
 from . import engagement
+from . import push as push_services
 from . import services
 from .serializers import (
     RoleInput,
@@ -38,6 +39,8 @@ from .serializers import (
     PriceAlertInput,
     PriceAlertResponse,
     PriceAlertListResponse,
+    PushTokenInput,
+    PushTokenResponse,
     DeleteFlagResponse,
     NotificationListResponse,
     ReadFlagResponse,
@@ -466,6 +469,24 @@ class NotificationsReadView(DomainView):
                 {
                     "data": engagement.mark_notifications_read(
                         request.user, _visitor_id(request)
+                    )
+                }
+            ).data
+        )
+
+
+class PushTokenView(DomainView):
+    permission_classes = [AllowAny]
+
+    @contract("API-117", "P5", request=PushTokenInput, response=PushTokenResponse, auth=[])
+    def post(self, request):
+        return Response(
+            PushTokenResponse(
+                {
+                    "data": push_services.register_push_token(
+                        request.user,
+                        self.validated(PushTokenInput, request.data),
+                        _visitor_id(request),
                     )
                 }
             ).data

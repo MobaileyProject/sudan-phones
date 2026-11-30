@@ -16,6 +16,7 @@ from .models import (
     StoreChatMessage,
     StoreChatThread,
 )
+from .push import schedule_push_to_recipients
 
 
 def _caller_identity(actor, visitor_id=""):
@@ -372,6 +373,16 @@ def send_store_message(actor, store_id, data, visitor_id="", locale="ar"):
             for uid in member_user_ids
         ]
     )
+    schedule_push_to_recipients(
+        user_ids=member_user_ids,
+        title=f"رسالة جديدة من {label_ar}",
+        body=text[:140],
+        data={
+            "type": "new_message",
+            "threadKey": thread.thread_key,
+            "storeId": str(store.pk),
+        },
+    )
 
     all_msgs = [_msg_data(m) for m in thread.messages.order_by("created_at", "pk")]
     return {
@@ -495,6 +506,17 @@ def reply_merchant_chat(actor, thread_key, text):
             listing=thread.listing,
             thread_key=thread.thread_key,
             is_read=False,
+        )
+        schedule_push_to_recipients(
+            user_ids=[thread.user_id] if thread.user_id else None,
+            visitor_ids=[thread.visitor_id] if not thread.user_id and thread.visitor_id else None,
+            title=f"رد جديد من {store.name}",
+            body=clean_text[:140],
+            data={
+                "type": "chat_reply",
+                "threadKey": thread.thread_key,
+                "storeId": str(store.pk),
+            },
         )
 
     all_msgs = [_msg_data(m) for m in thread.messages.order_by("created_at", "pk")]

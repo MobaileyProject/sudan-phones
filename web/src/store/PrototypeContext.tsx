@@ -4,6 +4,7 @@ import {
   initSystemNotifications,
   listenSystemNotificationTaps,
   showSystemMessageNotification,
+  subscribePushToken,
 } from '../lib/systemNotifications';
 import {
   AdAnalyticsMetadata,
@@ -1130,17 +1131,23 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   }, [pollIdentity, refreshMessagingAndNotifications]);
 
   useEffect(() => {
-    if (session.authenticated) {
-      void initSystemNotifications();
-    }
-  }, [session.authenticated]);
+    void initSystemNotifications();
+    return subscribePushToken((token) => {
+      api.registerPushToken(token, 'android').catch(() => {});
+    });
+  }, [session.authenticated, session.user_id]);
 
   useEffect(() => {
-    return listenSystemNotificationTaps(({ threadKey }) => {
-      dismissTopMessageAlert();
-      requestOpenMessages(threadKey || null);
-    });
-  }, [dismissTopMessageAlert, requestOpenMessages]);
+    return listenSystemNotificationTaps(
+      ({ threadKey }) => {
+        dismissTopMessageAlert();
+        requestOpenMessages(threadKey || null);
+      },
+      () => {
+        void refreshMessagingAndNotifications();
+      }
+    );
+  }, [dismissTopMessageAlert, requestOpenMessages, refreshMessagingAndNotifications]);
 
   const messagesUnreadCount = useMemo(
     () => chatThreads.reduce((sum, t) => sum + Number(t.unread_count || 0), 0),
