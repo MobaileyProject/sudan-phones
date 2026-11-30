@@ -1133,6 +1133,56 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   }, [pollIdentity, refreshMessagingAndNotifications]);
 
   useEffect(() => {
+    const handleIncomingUrl = (rawUrl?: string | null) => {
+      if (!rawUrl) return;
+      try {
+        const parsed = new URL(rawUrl);
+        const storeParam = parsed.searchParams.get('store');
+        const listingParam = parsed.searchParams.get('listing');
+        if (storeParam) {
+          setPortal('customer');
+          setCustomerDeepLinkStoreId(storeParam);
+          return;
+        }
+        if (listingParam) {
+          setPortal('customer');
+          setCustomerDeepLinkListingId(listingParam);
+          return;
+        }
+        if (parsed.protocol === 'sd.sudanphones.app:') {
+          const segments = `${parsed.hostname}${parsed.pathname}`.split('/').filter(Boolean);
+          if (segments[0] === 'store' && segments[1]) {
+            setPortal('customer');
+            setCustomerDeepLinkStoreId(segments[1]);
+          } else if (segments[0] === 'listing' && segments[1]) {
+            setPortal('customer');
+            setCustomerDeepLinkListingId(segments[1]);
+          }
+        }
+      } catch {
+        // Ignore malformed deep link URL
+      }
+    };
+
+    CapApp.getLaunchUrl()
+      .then((launch) => handleIncomingUrl(launch?.url))
+      .catch(() => {});
+
+    let urlOpenHandle: { remove: () => Promise<void> } | null = null;
+    CapApp.addListener('appUrlOpen', ({ url }) => {
+      handleIncomingUrl(url);
+    })
+      .then((h) => {
+        urlOpenHandle = h;
+      })
+      .catch(() => {});
+
+    return () => {
+      urlOpenHandle?.remove().catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
     void initSystemNotifications();
     return subscribePushToken((token) => {
       api.registerPushToken(token, 'android').catch(() => {});
