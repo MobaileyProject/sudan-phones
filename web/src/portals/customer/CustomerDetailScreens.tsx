@@ -98,6 +98,7 @@ export function CustomerListingDetails({
   const {
     lang,
     session,
+    isLoadingLive,
     listings,
     publicListings,
     cachedPublicListings,
@@ -173,6 +174,33 @@ export function CustomerListingDetails({
 
   const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft;
   const ForwardChevron = lang === 'ar' ? ChevronLeft : ChevronRight;
+
+  // Loading State while initial marketplace data is still fetching (e.g. cold-start QR / deep-link)
+  if (isLoadingLive && (!listing || !store)) {
+    return (
+      <div className="store-clay flex flex-col h-full">
+        <div className="sticky top-0 z-20 flex items-center gap-3 h-[60px] px-4 clay-topbar">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={lang === 'ar' ? 'رجوع' : 'Back'}
+            className="clay-pill clay-focus-ring w-11 h-11 rounded-full flex items-center justify-center text-[#172B20]"
+          >
+            <BackIcon className="w-5 h-5" />
+          </button>
+          <span className="text-sm font-bold text-[#172B20]">
+            {lang === 'ar' ? 'تفاصيل الإعلان' : 'Listing Details'}
+          </span>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+          <div className="w-10 h-10 rounded-full border-[3px] border-[#0F6B5D]/20 border-t-[#0F6B5D] animate-spin" />
+          <p className="text-xs font-semibold text-[#5E7669]">
+            {lang === 'ar' ? 'جاري تحميل العرض...' : 'Loading listing...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Unavailable / Removed Listing State
   if (!listing || !store || !isAvailablePublicly) {
@@ -1143,6 +1171,7 @@ export function CustomerStoreProfile({
   const {
     lang,
     session,
+    isLoadingLive,
     getStoreById,
     publicListings,
     getStoreRatingSummary,
@@ -1207,6 +1236,32 @@ export function CustomerStoreProfile({
   }, [storeAllListings, condFilter, query]);
 
   const storeRatingSummary = getStoreRatingSummary(storeId);
+
+  if (isLoadingLive && !store) {
+    return (
+      <div className="store-clay flex flex-col h-full">
+        <div className="flex items-center gap-3 h-[60px] px-4 clay-topbar">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={lang === 'ar' ? 'رجوع' : 'Back'}
+            className="clay-pill clay-focus-ring w-11 h-11 rounded-full flex items-center justify-center text-[#172B20]"
+          >
+            <BackIcon className="w-5 h-5" />
+          </button>
+          <span className="text-sm font-bold text-[#172B20]">
+            {lang === 'ar' ? 'ملف المتجر' : 'Store Profile'}
+          </span>
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
+          <div className="w-10 h-10 rounded-full border-[3px] border-[#0F6B5D]/20 border-t-[#0F6B5D] animate-spin" />
+          <p className="text-xs font-semibold text-[#5E7669]">
+            {lang === 'ar' ? 'جاري فتح المتجر...' : 'Opening store...'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (!store || store.verificationStatus !== 'verified') {
     return (
