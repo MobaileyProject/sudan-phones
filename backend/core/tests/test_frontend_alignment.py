@@ -378,8 +378,11 @@ class FrontendAlignmentTests(InventoryFixture, TestCase):
             HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()),
         )
 
-        # Guest submits customer report -> Admin lists & resolves with flag_listing=True
-        rep = self.guest.post(
+        # Authenticated buyer submits customer report -> Admin lists & resolves with flag_listing=True
+        buyer = get_user_model().objects.create_user("rep-buyer", "rep-buyer@example.com", "Strong-Pass42")
+        bc = APIClient()
+        bc.force_authenticate(buyer)
+        rep = bc.post(
             "/api/v1/reports",
             {
                 "target_type": "listing",

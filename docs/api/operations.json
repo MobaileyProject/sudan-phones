@@ -389,7 +389,7 @@
     "path": "/api/v1/listings/{id}/ratings",
     "phase": "P5",
     "operation_id": "api_094",
-    "authentication": "public"
+    "authentication": "required"
   },
   {
     "api_id": "API-025",
@@ -445,7 +445,7 @@
     "path": "/api/v1/me/chats",
     "phase": "P5",
     "operation_id": "api_100",
-    "authentication": "public"
+    "authentication": "required"
   },
   {
     "api_id": "API-116",
@@ -453,7 +453,7 @@
     "path": "/api/v1/me/chats/{thread_key}/read",
     "phase": "P5",
     "operation_id": "api_116",
-    "authentication": "public"
+    "authentication": "required"
   },
   {
     "api_id": "API-084",
@@ -493,6 +493,14 @@
     "path": "/api/v1/me/notifications/read",
     "phase": "P5",
     "operation_id": "api_099",
+    "authentication": "public"
+  },
+  {
+    "api_id": "API-117",
+    "method": "POST",
+    "path": "/api/v1/me/push-token",
+    "phase": "P5",
+    "operation_id": "api_117",
     "authentication": "public"
   },
   {
@@ -573,7 +581,7 @@
     "path": "/api/v1/reports",
     "phase": "P5",
     "operation_id": "api_076",
-    "authentication": "public"
+    "authentication": "required"
   },
   {
     "api_id": "API-029",
@@ -821,7 +829,7 @@
     "path": "/api/v1/stores/{id}/messages",
     "phase": "P5",
     "operation_id": "api_101",
-    "authentication": "public"
+    "authentication": "required"
   },
   {
     "api_id": "API-102",
@@ -829,7 +837,7 @@
     "path": "/api/v1/stores/{id}/messages",
     "phase": "P5",
     "operation_id": "api_102",
-    "authentication": "public"
+    "authentication": "required"
   },
   {
     "api_id": "API-072",

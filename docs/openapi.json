@@ -19974,7 +19974,7 @@
         "x-phase": "P5"
       },
       "post": {
-        "description": "Submit a product review for a listing and recalculate model aggregate. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Submit a product review for a listing and recalculate model aggregate. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_094",
         "parameters": [
           {
@@ -20286,12 +20286,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Submit a product review for a listing and recalculate model aggregate",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-094",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
@@ -22331,7 +22336,7 @@
     },
     "/api/v1/me/chats": {
       "get": {
-        "description": "List buyer chat threads with stores. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "List buyer chat threads with stores. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_100",
         "parameters": [
           {
@@ -22615,18 +22620,23 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "List buyer chat threads with stores",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-100",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
     "/api/v1/me/chats/{thread_key}/read": {
       "post": {
-        "description": "Mark a buyer store chat thread and its notifications as read. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Mark a buyer store chat thread and its notifications as read. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_116",
         "parameters": [
           {
@@ -22918,12 +22928,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Mark a buyer store chat thread and its notifications as read",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-116",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
@@ -27857,7 +27872,7 @@
     },
     "/api/v1/reports": {
       "post": {
-        "description": "Submit a customer report against a visible listing or store. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Submit a customer report against a visible listing or store. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_076",
         "parameters": [
           {
@@ -28161,12 +28176,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Submit a customer report against a visible listing or store",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-076",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },
@@ -37938,7 +37958,7 @@
     },
     "/api/v1/stores/{id}/messages": {
       "get": {
-        "description": "Fetch direct chat messages between buyer and store. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Fetch direct chat messages between buyer and store. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_101",
         "parameters": [
           {
@@ -38230,16 +38250,21 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Fetch direct chat messages between buyer and store",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-101",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       },
       "post": {
-        "description": "Send a buyer message to a verified store and notify the store. Public guest access; listing/store resources must pass current public eligibility. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
+        "description": "Send a buyer message to a verified store and notify the store. Authenticated account; actions are bound to the signed-in user. See docs/api for authorization, state transitions, examples and deployment prerequisites.",
         "operationId": "api_102",
         "parameters": [
           {
@@ -38551,12 +38576,17 @@
             }
           }
         },
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
         "summary": "Send a buyer message to a verified store and notify the store",
         "tags": [
           "P5"
         ],
         "x-api-id": "API-102",
-        "x-authorization": "Public guest access; listing/store resources must pass current public eligibility.",
+        "x-authorization": "Authenticated account; actions are bound to the signed-in user.",
         "x-phase": "P5"
       }
     },

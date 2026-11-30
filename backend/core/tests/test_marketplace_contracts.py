@@ -732,3 +732,43 @@ class MarketplaceContractTests(InventoryFixture, TestCase):
             self.assertIn(fake_fcm_token, tokens_arg)
             self.assertIn("Hello, is this phone", body_arg)
             self.assertEqual(data_arg.get("type"), "new_message")
+
+    def test_guest_rejected_from_reporting_rating_and_messaging(self):
+        listing = self.create_listing()
+        guest = APIClient()
+
+        rep = guest.post(
+            "/api/v1/reports",
+            {
+                "target_type": "listing",
+                "target_id": listing["id"],
+                "reason": "misleading_price",
+                "details": "Test",
+            },
+            format="json",
+        )
+        self.assertIn(rep.status_code, (401, 403), rep.content)
+
+        rate_listing = guest.post(
+            f"/api/v1/listings/{listing['id']}/ratings",
+            {"stars": 5, "comment": "Nice"},
+            format="json",
+        )
+        self.assertIn(rate_listing.status_code, (401, 403), rate_listing.content)
+
+        rate_store = guest.post(
+            f"/api/v1/stores/{self.store.pk}/ratings",
+            {"stars": 5, "comment": "Great"},
+            format="json",
+        )
+        self.assertIn(rate_store.status_code, (401, 403), rate_store.content)
+
+        msg = guest.post(
+            f"/api/v1/stores/{self.store.pk}/messages",
+            {"text": "Hello"},
+            format="json",
+        )
+        self.assertIn(msg.status_code, (401, 403), msg.content)
+
+        chats = guest.get("/api/v1/me/chats")
+        self.assertIn(chats.status_code, (401, 403), chats.content)

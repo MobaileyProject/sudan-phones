@@ -418,6 +418,16 @@ export function CustomerApp() {
     store: Store | null;
   }>({ listing: null, store: null });
 
+  const requireSignedInForAction = (actionAr: string, actionEn: string): boolean => {
+    if (session.authenticated) return true;
+    pushToast('warning', {
+      ar: `يرجى تسجيل الدخول أولاً ${actionAr}.`,
+      en: `Please sign in first to ${actionEn}.`,
+    });
+    setEntryScreen('signin');
+    return false;
+  };
+
   // App-Open Sponsored Ad Queue (up to 2 active ads shown sequentially on app start, never on welcome/auth screen)
   const [openAdQueue, setOpenAdQueue] = useState<SponsoredAd[]>([]);
   const openAd = openAdQueue[0] ?? null;
@@ -799,7 +809,11 @@ export function CustomerApp() {
             navigateTo({ kind: 'compare_phones', primaryListingId: listingId })
           }
           onOpenListing={(id) => navigateTo({ kind: 'listing', listingId: id })}
-          onContactSeller={(listing, store) => setContactTarget({ listing, store })}
+          onContactSeller={(listing, store) => {
+            if (!requireSignedInForAction('للتواصل مع المتجر', 'contact the store')) return;
+            setContactTarget({ listing, store });
+          }}
+          onRequireSignIn={() => setEntryScreen('signin')}
           hasPriceAlert={priceAlerts.some((a) => a.listingId === subScreen.listingId)}
           onTogglePriceAlert={handleTogglePriceAlert}
           inCompareTray={compareTrayIds.includes(subScreen.listingId)}
@@ -814,8 +828,15 @@ export function CustomerApp() {
           storeId={subScreen.storeId}
           onBack={goBack}
           onOpenListing={(id) => navigateTo({ kind: 'listing', listingId: id })}
-          onContactStore={(store) => setContactTarget({ listing: null, store })}
-          onChatInApp={(store) => setChatTarget({ listing: null, store })}
+          onContactStore={(store) => {
+            if (!requireSignedInForAction('للتواصل مع المتجر', 'contact the store')) return;
+            setContactTarget({ listing: null, store });
+          }}
+          onChatInApp={(store) => {
+            if (!requireSignedInForAction('لإرسال رسالة للمتجر', 'message the store')) return;
+            setChatTarget({ listing: null, store });
+          }}
+          onRequireSignIn={() => setEntryScreen('signin')}
         />
       );
     }
@@ -829,7 +850,10 @@ export function CustomerApp() {
           onCompareDetailed={(listingId) =>
             navigateTo({ kind: 'compare_phones', primaryListingId: listingId })
           }
-          onContactSeller={(listing, store) => setContactTarget({ listing, store })}
+          onContactSeller={(listing, store) => {
+            if (!requireSignedInForAction('للتواصل مع المتجر', 'contact the store')) return;
+            setContactTarget({ listing, store });
+          }}
         />
       );
     }
@@ -841,7 +865,10 @@ export function CustomerApp() {
           initialSecondaryListingId={subScreen.secondaryListingId}
           onBack={goBack}
           onOpenListing={(id) => navigateTo({ kind: 'listing', listingId: id })}
-          onContactSeller={(listing, store) => setContactTarget({ listing, store })}
+          onContactSeller={(listing, store) => {
+            if (!requireSignedInForAction('للتواصل مع المتجر', 'contact the store')) return;
+            setContactTarget({ listing, store });
+          }}
         />
       );
     }
@@ -2083,6 +2110,7 @@ export function CustomerApp() {
           store={contactTarget.store}
           onClose={() => setContactTarget({ listing: null, store: null })}
           onOpenInAppChat={(listing, store) => {
+            if (!requireSignedInForAction('لإرسال رسالة للمتجر', 'message the store')) return;
             setContactTarget({ listing: null, store: null });
             setChatTarget({ listing, store });
           }}
@@ -2091,7 +2119,10 @@ export function CustomerApp() {
           listing={chatTarget.listing}
           store={chatTarget.store}
           onClose={() => setChatTarget({ listing: null, store: null })}
-          onSwitchToExternalContact={(listing, store) => setContactTarget({ listing, store })}
+          onSwitchToExternalContact={(listing, store) => {
+            if (!requireSignedInForAction('للتواصل مع المتجر', 'contact the store')) return;
+            setContactTarget({ listing, store });
+          }}
           onMessagesChanged={refreshMessagingAndNotifications}
         />
       </div>

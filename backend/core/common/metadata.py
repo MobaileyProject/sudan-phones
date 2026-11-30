@@ -111,7 +111,7 @@ SUMMARIES = {
 AUTHORIZATION = {}
 for codes, policy in [
     (
-        "014 018 020 022 023 024 025 027 029 036 037 064 071 072 074 076 092 093 094 095 096 097 098 099 100 101 102 106 107 108 116 117",
+        "014 018 020 022 023 024 025 027 029 036 037 064 071 072 074 092 093 095 096 097 098 099 106 107 108 117",
         "Public guest access; listing/store resources must pass current public eligibility.",
     ),
     (
@@ -123,7 +123,7 @@ for codes, policy in [
         "002",
         "Current session or guest CSRF cookie; clears the current session idempotently.",
     ),
-    ("052 067 068 073 075 084 085 086", "Authenticated account; actions are bound to the signed-in user."),
+    ("052 067 068 073 075 076 084 085 086 094 100 101 102 116", "Authenticated account; actions are bound to the signed-in user."),
     (
         "030 033 034 035 070",
         "Current store owner/staff membership; mutable access denied for suspended/rejected stores; no foreign resources.",

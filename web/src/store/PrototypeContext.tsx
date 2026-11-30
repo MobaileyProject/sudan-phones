@@ -914,7 +914,9 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         api.getPriceAlerts().catch(() => null),
         (messagingMode === 'merchant'
           ? api.getMyStoreChats()
-          : api.getMyBuyerChats()
+          : session.authenticated
+            ? api.getMyBuyerChats()
+            : Promise.resolve(null)
         ).catch(() => null),
       ]);
       if (lastPollIdentityRef.current !== identitySnapshot) return;
@@ -1271,6 +1273,13 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
 
   const submitProductRating = useCallback(
     (listingId: string, rating: number, authorName: string, comment?: string) => {
+      if (!session.authenticated) {
+        pushToast('warning', {
+          ar: 'يرجى تسجيل الدخول بحسابك أولاً لإضافة تقييم.',
+          en: 'Please sign in with your account first to submit a rating.',
+        });
+        return;
+      }
       const targetListing = listings.find((l) => l.id === listingId);
       const targetStore = targetListing ? stores.find((s) => s.id === targetListing.storeId) : undefined;
       const resolvedAuthor = authorName.trim() || me?.name || 'Customer';
@@ -1324,6 +1333,13 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       details?: string;
       reporterContact?: string;
     }) => {
+      if (!session.authenticated) {
+        pushToast('warning', {
+          ar: 'يرجى تسجيل الدخول بحسابك أولاً لإرسال بلاغ.',
+          en: 'Please sign in with your account first to submit a report.',
+        });
+        return;
+      }
       api
         .submitReport({
           target_type: payload.targetType,
