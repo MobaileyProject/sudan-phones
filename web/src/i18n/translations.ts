@@ -442,8 +442,8 @@ export const AUTH_COPY = {
   },
   mapDialogTitle: { ar: 'تحديد موقع المتجر', en: 'Pick Store Location' },
   mapDialogHint: {
-    ar: 'اضغط على أي نقطة في الخريطة أو اختر أقرب حي',
-    en: 'Tap anywhere on the map or select a nearby district',
+    ar: 'ابحث عن الموقع أو اضغط على النقطة الزرقاء لموقعك الحالي أو اسحب الدبوس',
+    en: 'Search a place, tap the blue dot for your live GPS location, or drag the pin',
   },
   mapDialogClose: { ar: 'إغلاق الخريطة', en: 'Close map' },
   mapInteractiveAria: { ar: 'خريطة تفاعلية لتحديد الموقع', en: 'Interactive map to pick location' },
