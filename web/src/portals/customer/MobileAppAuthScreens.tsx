@@ -458,7 +458,14 @@ export function MobileAppAuthScreens({
   const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
   const [showRecoveryPassword, setShowRecoveryPassword] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [countdownEndAt, setCountdownEndAt] = useState(0);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const otpVerifiedRef = useRef(false);
+
+  const startCountdown = (seconds = 45) => {
+    setCountdown(seconds);
+    setCountdownEndAt(Date.now() + seconds * 1000);
+  };
 
   const clearError = () => {
     if (formError) setFormError('');
@@ -492,10 +499,24 @@ export function MobileAppAuthScreens({
   }, [screen, onNavigate]);
 
   useEffect(() => {
-    if (countdown <= 0) return;
-    const t = window.setInterval(() => setCountdown((c) => Math.max(0, c - 1)), 1000);
-    return () => window.clearInterval(t);
-  }, [countdown]);
+    if (countdownEndAt <= 0) return;
+    const syncRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((countdownEndAt - Date.now()) / 1000));
+      setCountdown(remaining);
+      if (remaining <= 0) {
+        setCountdownEndAt(0);
+      }
+    };
+    syncRemaining();
+    const t = window.setInterval(syncRemaining, 250);
+    window.addEventListener('focus', syncRemaining);
+    document.addEventListener('visibilitychange', syncRemaining);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener('focus', syncRemaining);
+      document.removeEventListener('visibilitychange', syncRemaining);
+    };
+  }, [countdownEndAt]);
 
   // Directional icons that mirror for RTL vs LTR
   const BackIcon = lang === 'ar' ? ChevronRight : ChevronLeft;
@@ -813,7 +834,8 @@ export function MobileAppAuthScreens({
       setOtpOrigin('register');
       setOtpDigits(['', '', '', '', '', '']);
       setOtpError('');
-      setCountdown(45);
+      otpVerifiedRef.current = false;
+      startCountdown(45);
       onNavigate('otp');
       pushToast('info', {
         ar: 'تم إنشاء حساب المتجر وإرسال رمز التحقق لإتمام تقديم مستندات التوثيق.',
@@ -920,7 +942,8 @@ export function MobileAppAuthScreens({
       setOtpOrigin(origin);
       setOtpDigits(['', '', '', '', '', '']);
       setOtpError('');
-      setCountdown(45);
+      otpVerifiedRef.current = false;
+      startCountdown(45);
       onNavigate('otp');
       pushToast('info', {
         ar:
@@ -1082,7 +1105,10 @@ export function MobileAppAuthScreens({
         return;
       }
 
-      await api.verifyOtp({ code, channel: otpChannel });
+      if (!otpVerifiedRef.current) {
+        await api.verifyOtp({ code, channel: otpChannel });
+        otpVerifiedRef.current = true;
+      }
 
       if (accountType === 'merchant') {
         if (submittedMerchantInfo && certificateFile?.file && idFrontFile?.file) {
@@ -2706,13 +2732,17 @@ export function MobileAppAuthScreens({
                     disabled={countdown > 0 || loadingMode !== null}
                     onClick={async () => {
                       const e164Phone = `${effectiveDialCode}${phoneDigits.replace(/\D/g, '')}`;
+                      setOtpDigits(['', '', '', '', '', '']);
+                      setOtpError('');
+                      otpVerifiedRef.current = false;
+                      window.setTimeout(() => otpRefs.current[0]?.focus(), 20);
                       try {
                         if (otpOrigin === 'recovery') {
                           await api.recoverPassword({ phone: e164Phone, channel: otpChannel });
                         } else {
                           await api.verifyOtp({ channel: otpChannel });
                         }
-                        setCountdown(45);
+                        startCountdown(45);
                         pushToast('info', {
                           ar: 'تمت إعادة إرسال رمز التحقق.',
                           en: 'Verification code resent.',
