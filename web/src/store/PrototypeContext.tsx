@@ -38,8 +38,8 @@ import {
   VerificationDocument,
 } from '../types';
 import {
-  computeAggregatedModelRatingSummary,
-  computeRatingSummary,
+  buildRatingIndex,
+  EMPTY_RATING_SUMMARY,
   getPhoneModelRatingKey,
 } from '../data/ratingsData';
 import {
@@ -316,6 +316,58 @@ interface PrototypeContextValue {
   markAllNotificationsRead: () => Promise<void>;
 }
 
+interface UiPrefsValue {
+  lang: Language;
+  brokenImages: boolean;
+  lowDataMode: boolean;
+}
+
+const UiPrefsContext = createContext<UiPrefsValue>({
+  lang: 'ar',
+  brokenImages: false,
+  lowDataMode: false,
+});
+
+export function useUiPrefs(): UiPrefsValue {
+  return useContext(UiPrefsContext);
+}
+
+const PUBLIC_CACHE_KEY = 'sp_public_snapshot_v1';
+const PUBLIC_CACHE_TTL_MS = 30 * 60 * 1000;
+
+interface PublicCatalogSnapshot {
+  ts: number;
+  brands: ApiBrand[];
+  stores: Store[];
+  listings: Listing[];
+}
+
+function readPublicSnapshot(): PublicCatalogSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PUBLIC_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PublicCatalogSnapshot;
+    if (!parsed || typeof parsed.ts !== 'number') return null;
+    if (Date.now() - parsed.ts > PUBLIC_CACHE_TTL_MS) return null;
+    if (!Array.isArray(parsed.listings) || !Array.isArray(parsed.stores)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writePublicSnapshotAsync(snapshot: PublicCatalogSnapshot): void {
+  if (typeof window === 'undefined') return;
+  window.setTimeout(() => {
+    try {
+      window.localStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // ignore quota / storage errors
+    }
+  }, 250);
+}
+
 const PrototypeContext = createContext<PrototypeContextValue | null>(null);
 
 function detectInitialPortal(): PortalMode {
@@ -349,6 +401,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const [hasCompletedCitySelection, setHasCompletedCitySelection] = useState<boolean>(true);
 
   const initialCachedAuth = getCachedAuth();
+  const initialPublicSnapshot = useMemo(() => readPublicSnapshot(), []);
   const [session, setSession] = useState<ApiSession>(
     () =>
       initialCachedAuth?.session ?? {
@@ -362,11 +415,11 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       }
   );
   const [me, setMe] = useState<ApiMe | null>(() => initialCachedAuth?.me ?? null);
-  const [isLoadingLive, setIsLoadingLive] = useState<boolean>(true);
+  const [isLoadingLive, setIsLoadingLive] = useState<boolean>(() => !initialPublicSnapshot);
 
-  const [brands, setBrands] = useState<ApiBrand[]>([]);
-  const [stores, setStores] = useState<Store[]>([]);
-  const [listings, setListings] = useState<Listing[]>([]);
+  const [brands, setBrands] = useState<ApiBrand[]>(() => initialPublicSnapshot?.brands ?? []);
+  const [stores, setStores] = useState<Store[]>(() => initialPublicSnapshot?.stores ?? []);
+  const [listings, setListings] = useState<Listing[]>(() => initialPublicSnapshot?.listings ?? []);
   const [merchantStore, setMerchantStore] = useState<Store>(FALLBACK_STORE);
   const [merchantListings, setMerchantListings] = useState<Listing[]>([]);
   const [adminVerifications, setAdminVerifications] = useState<any[]>([]);
@@ -399,6 +452,9 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const baselineReadyRef = useRef<boolean>(false);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const lastIncomingMsgIdByThreadRef = useRef<Map<string, string>>(new Map());
+  const prevNotifsSigRef = useRef<string>('');
+  const prevAlertsSigRef = useRef<string>('');
+  const prevThreadsSigRef = useRef<string>('');
   const alertTimerRef = useRef<number | null>(null);
 
   const [activeMerchantStoreId, setActiveMerchantStoreId] = useState<string>('0');
@@ -517,14 +573,21 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       });
       setBrands(loadedBrands);
       setActiveOpenAds((adsRes.data || []).map(mapSponsoredAd));
+      setCachedAtLabel(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      writePublicSnapshotAsync({
+        ts: Date.now(),
+        brands: loadedBrands,
+        stores: mappedStores,
+        listings: mappedListings,
+      });
 
-      // Load live ratings for stores and all individual products (aggregated per model in UI)
-      const loadedReviews: RatingReview[] = [];
+      // Load live product ratings immediately, then hydrate top store ratings non-blocking
+      const productReviews: RatingReview[] = [];
       for (const item of productRatingsRes.data || []) {
         const listingIdStr = String(item.listing_id);
         const brandSlug = String(item.brand_slug || '').toLowerCase();
         const modelName = String(item.model_name || '');
-        loadedReviews.push({
+        productReviews.push({
           id: `pr-${item.id}`,
           targetType: 'product',
           targetId: listingIdStr,
@@ -538,13 +601,18 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
           createdAt: String(item.created_at || '').slice(0, 10),
         });
       }
+      setReviews((prev) => {
+        const existingStoreReviews = prev.filter((r) => r.targetType === 'store');
+        return [...productReviews, ...existingStoreReviews];
+      });
 
-      await Promise.all(
+      // Hydrate store ratings in background so startup isn't blocked by 10 extra HTTP calls
+      void Promise.all(
         mappedStores.slice(0, 10).map(async (st: Store) => {
           try {
             const r = await api.getStoreRatings(st.id);
-            for (const item of r.data || []) {
-              loadedReviews.push({
+            return (r.data || []).map(
+              (item: any): RatingReview => ({
                 id: `sr-${item.id}`,
                 targetType: 'store',
                 targetId: st.id,
@@ -552,20 +620,20 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
                 authorName: item.author_name || 'Customer',
                 comment: item.comment || undefined,
                 createdAt: String(item.created_at || '').slice(0, 10),
-              });
-            }
+              })
+            );
           } catch {
-            // ignore individual rating fetch errors
+            return [] as RatingReview[];
           }
         })
-      );
-      setReviews(loadedReviews);
-      setCachedAtLabel(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      ).then((nestedStoreReviews) => {
+        const storeReviews = nestedStoreReviews.flat();
+        if (storeReviews.length > 0) {
+          setReviews([...productReviews, ...storeReviews]);
+        }
+      });
     } catch {
-      setListings([]);
-      setStores([]);
-      setBrands([]);
-      setActiveOpenAds([]);
+      // Preserve existing/cached catalog on transient offline failures
     }
   }, []);
 
@@ -685,7 +753,8 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const hydrateSession = useCallback(async () => {
-    setIsLoadingLive(true);
+    // Run public catalog fetch in parallel with session hydration (no cold-start waterfall)
+    const publicPromise = refreshPublicData();
     try {
       await initSessionStorage();
       const nativeCached = getCachedAuth();
@@ -696,27 +765,21 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       const sess = await api.getSession();
       setSession(sess);
       if (sess.authenticated) {
-        let fetchedMe: ApiMe | null = nativeCached?.me ?? null;
-        try {
-          const meRes = await api.getMe();
-          fetchedMe = meRes.data;
-          setMe(fetchedMe);
-        } catch {
-          setMe(fetchedMe);
-        }
+        const [meResult, favResult] = await Promise.allSettled([
+          api.getMe(),
+          api.getFavorites(),
+        ]);
+        const fetchedMe: ApiMe | null =
+          meResult.status === 'fulfilled'
+            ? meResult.value.data
+            : nativeCached?.me ?? null;
+        setMe(fetchedMe);
         setCachedAuth({ session: sess, me: fetchedMe });
-        api
-          .getFavorites()
-          .then((favRes) => {
-            const ids = (favRes.data || []).map((l: any) => String(typeof l === 'object' ? l.id : l));
-            setFavoriteIds(ids);
-          })
-          .catch(() => {});
-        if (sess.merchant || sess.role === 'merchant') {
-          await refreshMerchantData();
-        }
-        if (sess.role === 'admin') {
-          await refreshAdminData();
+        if (favResult.status === 'fulfilled') {
+          const ids = (favResult.value.data || []).map((l: any) =>
+            String(typeof l === 'object' ? l.id : l)
+          );
+          setFavoriteIds(ids);
         }
       } else {
         setMe(null);
@@ -725,16 +788,10 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // offline or unreachable — preserve cached session/me so user isn't kicked out
     } finally {
-      await refreshPublicData();
-      try {
-        const s = await api.getSession();
-        if (s.role === 'admin') await refreshAdminData();
-      } catch {
-        // ignore
-      }
+      await publicPromise;
       setIsLoadingLive(false);
     }
-  }, [refreshPublicData, refreshMerchantData, refreshAdminData]);
+  }, [refreshPublicData]);
 
   useEffect(() => {
     hydrateSession();
@@ -1068,11 +1125,35 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      if (finalNotifs !== null) setNotifications(finalNotifs);
-      if (mappedAlerts !== null) setPriceAlerts(mappedAlerts);
+      if (finalNotifs !== null) {
+        const sig = finalNotifs.map((n) => `${n.id}:${n.read ? 1 : 0}`).join('|');
+        if (sig !== prevNotifsSigRef.current) {
+          prevNotifsSigRef.current = sig;
+          setNotifications(finalNotifs);
+        }
+      }
+      if (mappedAlerts !== null) {
+        const sig = mappedAlerts
+          .map((a) => `${a.id}:${a.targetPriceSdg ?? ''}:${a.initialPriceSdg}`)
+          .join('|');
+        if (sig !== prevAlertsSigRef.current) {
+          prevAlertsSigRef.current = sig;
+          setPriceAlerts(mappedAlerts);
+        }
+      }
       if (rawThreads !== null) {
-        setChatThreads(rawThreads);
-        setChatThreadsLoaded(true);
+        const sig = rawThreads
+          .map((t) => {
+            const msgs = t.messages || [];
+            const lastId = msgs.length > 0 ? msgs[msgs.length - 1].id : '';
+            return `${t.thread_key}:${t.unread_count}:${msgs.length}:${lastId}`;
+          })
+          .join('|');
+        if (sig !== prevThreadsSigRef.current) {
+          prevThreadsSigRef.current = sig;
+          setChatThreads(rawThreads);
+        }
+        setChatThreadsLoaded((prev) => (prev ? prev : true));
       }
     } finally {
       pollInFlightRef.current = false;
@@ -1085,24 +1166,20 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       baselineReadyRef.current = false;
       seenNotifIdsRef.current.clear();
       lastIncomingMsgIdByThreadRef.current.clear();
+      prevNotifsSigRef.current = '';
+      prevAlertsSigRef.current = '';
+      prevThreadsSigRef.current = '';
       setChatThreadsLoaded(false);
       setTopMessageAlert(null);
     }
     refreshMessagingAndNotifications();
 
-    let bgTick = 0;
+    // FCM handles background push; poll gently at 15s only when foregrounded & visible
     const intervalId = window.setInterval(() => {
       if (simOfflineRef.current !== 'online') return;
-      if (document.visibilityState === 'visible') {
-        bgTick = 0;
-        refreshMessagingAndNotifications();
-      } else {
-        bgTick += 1;
-        if (bgTick % 3 === 0) {
-          refreshMessagingAndNotifications();
-        }
-      }
-    }, 2500);
+      if (document.visibilityState !== 'visible') return;
+      refreshMessagingAndNotifications();
+    }, 15000);
 
     const handleVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -1269,22 +1346,38 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     [session.role, activeAdminRole]
   );
 
-  const getStoreById = useCallback((id: string) => stores.find((s) => s.id === id), [stores]);
+  const storesByIdMap = useMemo(() => {
+    const map = new Map<string, Store>();
+    for (const s of stores) {
+      map.set(s.id, s);
+    }
+    return map;
+  }, [stores]);
+
+  const ratingIndex = useMemo(
+    () => buildRatingIndex(reviews, listings),
+    [reviews, listings]
+  );
+
+  const getStoreById = useCallback(
+    (id: string) => storesByIdMap.get(id),
+    [storesByIdMap]
+  );
 
   const getStoreRatingSummary = useCallback(
-    (storeId: string) => computeRatingSummary(reviews, 'store', storeId),
-    [reviews]
+    (storeId: string) => ratingIndex.byStore.get(storeId) ?? EMPTY_RATING_SUMMARY,
+    [ratingIndex]
   );
 
   const getProductRatingSummary = useCallback(
-    (listingId: string) => computeRatingSummary(reviews, 'product', listingId),
-    [reviews]
+    (listingId: string) => ratingIndex.byProduct.get(listingId) ?? EMPTY_RATING_SUMMARY,
+    [ratingIndex]
   );
 
   const getModelRatingFromProducts = useCallback(
     (brand: BrandId, model: string) =>
-      computeAggregatedModelRatingSummary(reviews, listings, brand, model),
-    [reviews, listings]
+      ratingIndex.byModel.get(getPhoneModelRatingKey(brand, model)) ?? EMPTY_RATING_SUMMARY,
+    [ratingIndex]
   );
 
   const submitStoreRating = useCallback(
@@ -1906,123 +1999,236 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     hydrateSession();
   }, [updateSim, hydrateSession]);
 
+  const uiPrefsValue = useMemo<UiPrefsValue>(
+    () => ({
+      lang,
+      brokenImages: sim.brokenImages,
+      lowDataMode: sim.lowDataMode,
+    }),
+    [lang, sim.brokenImages, sim.lowDataMode]
+  );
+
+  const contextValue = useMemo<PrototypeContextValue>(
+    () => ({
+      lang,
+      setLang,
+      portal,
+      setPortal,
+      selectedCity,
+      setSelectedCity,
+      hasCompletedCitySelection,
+      setHasCompletedCitySelection,
+      session,
+      me,
+      isLoadingLive,
+      loginWithBackend,
+      loginWithGoogle,
+      hydrateSession,
+      logoutSession,
+      updateMeProfile,
+      refreshPublicData,
+      refreshMerchantData,
+      refreshAdminData,
+      fetchContactMethods,
+      brands,
+      stores,
+      listings: allListings,
+      adminOverview,
+      adminRoles,
+      adminUsers,
+      auditLogs,
+      dualApprovals,
+      sponsoredAds,
+      activeOpenAds,
+      merchantSponsoredAds,
+      saveSponsoredAd,
+      toggleSponsoredAdStatus,
+      deleteSponsoredAd,
+      trackAdImpression,
+      trackAdClick,
+      favoriteIds,
+      toggleFavorite,
+      archiveListing,
+      toggleListingStatus,
+      deleteAdminRole,
+      activeMerchantStoreId,
+      setActiveMerchantStoreId,
+      activeAdminUserId,
+      setActiveAdminUserId,
+      activeMerchantRoleView,
+      setActiveMerchantRoleView,
+      activeMerchantStore,
+      activeAdminUser,
+      activeAdminRole,
+      hasAdminPermission,
+      publicListings,
+      cachedPublicListings: publicListings,
+      cachedAtLabel,
+      getStoreById,
+      reviews,
+      getStoreRatingSummary,
+      getProductRatingSummary,
+      getModelRatingFromProducts,
+      submitStoreRating,
+      submitProductRating,
+      customerReports,
+      submitCustomerReport,
+      resolveCustomerReport,
+      sim,
+      updateSim,
+      reconnectAndRefresh,
+      toasts,
+      pushToast,
+      dismissToast,
+      registerOrUpdateStore,
+      updateStoreDocuments,
+      submitStoreResubmission,
+      reviewStoreApplication,
+      createOrPublishListing,
+      updateListingQuick,
+      fixAndRepublishListing,
+      recordContactClick,
+      updateStoreProfile,
+      requestStoreReverification,
+      addStoreStaff,
+      removeStoreStaff,
+      moderateListing,
+      suspendStoreDirectOrRequest,
+      saveAdminRole,
+      assignAdminRole,
+      createDualApprovalRequest,
+      resolveDualApproval,
+      customerDeepLinkListingId,
+      setCustomerDeepLinkListingId,
+      customerDeepLinkStoreId,
+      setCustomerDeepLinkStoreId,
+      chatThreads,
+      setChatThreads,
+      chatThreadsLoaded,
+      messagesUnreadCount,
+      notifications,
+      unreadNotificationsCount,
+      priceAlerts,
+      setPriceAlerts,
+      activeOpenThreadKey,
+      setActiveOpenThreadKey,
+      openMessagesRequest,
+      requestOpenMessages,
+      clearOpenMessagesRequest,
+      topMessageAlert,
+      dismissTopMessageAlert,
+      refreshMessagingAndNotifications,
+      markChatThreadRead,
+      markAllNotificationsRead,
+    }),
+    [
+      lang,
+      portal,
+      selectedCity,
+      hasCompletedCitySelection,
+      session,
+      me,
+      isLoadingLive,
+      loginWithBackend,
+      loginWithGoogle,
+      hydrateSession,
+      logoutSession,
+      updateMeProfile,
+      refreshPublicData,
+      refreshMerchantData,
+      refreshAdminData,
+      fetchContactMethods,
+      brands,
+      stores,
+      allListings,
+      adminOverview,
+      adminRoles,
+      adminUsers,
+      auditLogs,
+      dualApprovals,
+      sponsoredAds,
+      activeOpenAds,
+      merchantSponsoredAds,
+      saveSponsoredAd,
+      toggleSponsoredAdStatus,
+      deleteSponsoredAd,
+      trackAdImpression,
+      trackAdClick,
+      favoriteIds,
+      toggleFavorite,
+      archiveListing,
+      toggleListingStatus,
+      deleteAdminRole,
+      activeMerchantStoreId,
+      activeAdminUserId,
+      activeMerchantRoleView,
+      activeMerchantStore,
+      activeAdminUser,
+      activeAdminRole,
+      hasAdminPermission,
+      publicListings,
+      cachedAtLabel,
+      getStoreById,
+      reviews,
+      getStoreRatingSummary,
+      getProductRatingSummary,
+      getModelRatingFromProducts,
+      submitStoreRating,
+      submitProductRating,
+      customerReports,
+      submitCustomerReport,
+      resolveCustomerReport,
+      sim,
+      updateSim,
+      reconnectAndRefresh,
+      toasts,
+      pushToast,
+      dismissToast,
+      registerOrUpdateStore,
+      updateStoreDocuments,
+      submitStoreResubmission,
+      reviewStoreApplication,
+      createOrPublishListing,
+      updateListingQuick,
+      fixAndRepublishListing,
+      recordContactClick,
+      updateStoreProfile,
+      requestStoreReverification,
+      addStoreStaff,
+      removeStoreStaff,
+      moderateListing,
+      suspendStoreDirectOrRequest,
+      saveAdminRole,
+      assignAdminRole,
+      createDualApprovalRequest,
+      resolveDualApproval,
+      customerDeepLinkListingId,
+      customerDeepLinkStoreId,
+      chatThreads,
+      chatThreadsLoaded,
+      messagesUnreadCount,
+      notifications,
+      unreadNotificationsCount,
+      priceAlerts,
+      activeOpenThreadKey,
+      setActiveOpenThreadKey,
+      openMessagesRequest,
+      requestOpenMessages,
+      clearOpenMessagesRequest,
+      topMessageAlert,
+      dismissTopMessageAlert,
+      refreshMessagingAndNotifications,
+      markChatThreadRead,
+      markAllNotificationsRead,
+    ]
+  );
+
   return (
-    <PrototypeContext.Provider
-      value={{
-        lang,
-        setLang,
-        portal,
-        setPortal,
-        selectedCity,
-        setSelectedCity,
-        hasCompletedCitySelection,
-        setHasCompletedCitySelection,
-        session,
-        me,
-        isLoadingLive,
-        loginWithBackend,
-        loginWithGoogle,
-        hydrateSession,
-        logoutSession,
-        updateMeProfile,
-        refreshPublicData,
-        refreshMerchantData,
-        refreshAdminData,
-        fetchContactMethods,
-        brands,
-        stores,
-        listings: allListings,
-        adminOverview,
-        adminRoles,
-        adminUsers,
-        auditLogs,
-        dualApprovals,
-        sponsoredAds,
-        activeOpenAds,
-        merchantSponsoredAds,
-        saveSponsoredAd,
-        toggleSponsoredAdStatus,
-        deleteSponsoredAd,
-        trackAdImpression,
-        trackAdClick,
-        favoriteIds,
-        toggleFavorite,
-        archiveListing,
-        toggleListingStatus,
-        deleteAdminRole,
-        activeMerchantStoreId,
-        setActiveMerchantStoreId,
-        activeAdminUserId,
-        setActiveAdminUserId,
-        activeMerchantRoleView,
-        setActiveMerchantRoleView,
-        activeMerchantStore,
-        activeAdminUser,
-        activeAdminRole,
-        hasAdminPermission,
-        publicListings,
-        cachedPublicListings: publicListings,
-        cachedAtLabel,
-        getStoreById,
-        reviews,
-        getStoreRatingSummary,
-        getProductRatingSummary,
-        getModelRatingFromProducts,
-        submitStoreRating,
-        submitProductRating,
-        customerReports,
-        submitCustomerReport,
-        resolveCustomerReport,
-        sim,
-        updateSim,
-        reconnectAndRefresh,
-        toasts,
-        pushToast,
-        dismissToast,
-        registerOrUpdateStore,
-        updateStoreDocuments,
-        submitStoreResubmission,
-        reviewStoreApplication,
-        createOrPublishListing,
-        updateListingQuick,
-        fixAndRepublishListing,
-        recordContactClick,
-        updateStoreProfile,
-        requestStoreReverification,
-        addStoreStaff,
-        removeStoreStaff,
-        moderateListing,
-        suspendStoreDirectOrRequest,
-        saveAdminRole,
-        assignAdminRole,
-        createDualApprovalRequest,
-        resolveDualApproval,
-        customerDeepLinkListingId,
-        setCustomerDeepLinkListingId,
-        customerDeepLinkStoreId,
-        setCustomerDeepLinkStoreId,
-        chatThreads,
-        setChatThreads,
-        chatThreadsLoaded,
-        messagesUnreadCount,
-        notifications,
-        unreadNotificationsCount,
-        priceAlerts,
-        setPriceAlerts,
-        activeOpenThreadKey,
-        setActiveOpenThreadKey,
-        openMessagesRequest,
-        requestOpenMessages,
-        clearOpenMessagesRequest,
-        topMessageAlert,
-        dismissTopMessageAlert,
-        refreshMessagingAndNotifications,
-        markChatThreadRead,
-        markAllNotificationsRead,
-      }}
-    >
-      {children}
-    </PrototypeContext.Provider>
+    <UiPrefsContext.Provider value={uiPrefsValue}>
+      <PrototypeContext.Provider value={contextValue}>
+        {children}
+      </PrototypeContext.Provider>
+    </UiPrefsContext.Provider>
   );
 }
 

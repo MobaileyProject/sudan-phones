@@ -344,11 +344,11 @@ export function CustomerListingDetails({
               )}
 
               {/* Photo Counter & Caption */}
-              <div className="absolute bottom-2.5 start-2.5 px-2 py-0.5 rounded-full bg-white/88 backdrop-blur-md text-[#172B20] text-[9.5px] font-bold font-mono-num leading-tight shadow-sm">
+              <div className="absolute bottom-2.5 start-2.5 px-2 py-0.5 rounded-full bg-white/95 text-[#172B20] text-[9.5px] font-bold font-mono-num leading-tight shadow-sm">
                 {photoIdx + 1} / {listing.photos.length}
               </div>
               {activePhoto && (
-                <div className="absolute bottom-2.5 end-2.5 max-w-[56%] truncate px-2 py-0.5 rounded-full bg-white/88 backdrop-blur-md text-[#172B20] text-[9.5px] font-medium leading-tight shadow-sm">
+                <div className="absolute bottom-2.5 end-2.5 max-w-[56%] truncate px-2 py-0.5 rounded-full bg-white/95 text-[#172B20] text-[9.5px] font-medium leading-tight shadow-sm">
                   {tText(activePhoto.caption, lang)}
                 </div>
               )}
@@ -1051,7 +1051,7 @@ export function CustomerListingDetails({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="absolute inset-0 z-50 bg-[#101C16]/95 backdrop-blur-xl flex flex-col justify-between p-4"
+            className="absolute inset-0 z-50 bg-[#101C16]/96 flex flex-col justify-between p-4"
           >
             <div className="flex items-center justify-between text-white">
               <span className="text-xs font-mono-num text-white/80">
