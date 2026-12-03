@@ -1,11 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { ArrowLeft, ArrowRight, Globe, Lock, Shield, Store } from 'lucide-react';
 import { PrototypeProvider, usePrototype } from './store/PrototypeContext';
 import { CustomerApp } from './portals/customer/CustomerApp';
-import { MerchantPortal } from './portals/merchant/MerchantPortal';
-import { AdminPortal } from './portals/admin/AdminPortal';
 import { ToastContainer, TopMessageNotificationBanner } from './components/DesignSystem';
+
+const MerchantPortal = lazy(() =>
+  import('./portals/merchant/MerchantPortal').then((m) => ({ default: m.MerchantPortal }))
+);
+const AdminPortal = lazy(() =>
+  import('./portals/admin/AdminPortal').then((m) => ({ default: m.AdminPortal }))
+);
+
+function PortalLoadingFallback() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#EEF3F0]">
+      <div className="w-8 h-8 rounded-full border-2 border-[#0F6B5D]/25 border-t-[#0F6B5D] animate-spin" />
+    </div>
+  );
+}
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -212,7 +225,9 @@ function ProductionShell() {
             </div>
           )}
           <div className="flex-1">
-            <MerchantPortal />
+            <Suspense fallback={<PortalLoadingFallback />}>
+              <MerchantPortal />
+            </Suspense>
           </div>
         </div>
       );
@@ -222,7 +237,11 @@ function ProductionShell() {
       if (!session.authenticated || session.role !== 'admin') {
         return <PortalLoginGate target="admin" />;
       }
-      return <AdminPortal />;
+      return (
+        <Suspense fallback={<PortalLoadingFallback />}>
+          <AdminPortal />
+        </Suspense>
+      );
     }
 
     return <CustomerApp />;

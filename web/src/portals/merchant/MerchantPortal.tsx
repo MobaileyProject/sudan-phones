@@ -1,5 +1,4 @@
 import React, { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
@@ -335,7 +334,8 @@ export function MerchantPortal() {
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const rows = storeListings.map((l) => ({
       listing_id: Number(l.id),
       brand: l.brand,
@@ -369,7 +369,7 @@ export function MerchantPortal() {
     if (!file) return;
     setExcelImporting(true);
     try {
-      const buf = await file.arrayBuffer();
+      const [buf, XLSX] = await Promise.all([file.arrayBuffer(), import('xlsx')]);
       const wb = XLSX.read(buf, { type: 'array' });
       const sheet = wb.Sheets[wb.SheetNames[0]];
       const rawRows = XLSX.utils.sheet_to_json<Record<string, any>>(sheet);

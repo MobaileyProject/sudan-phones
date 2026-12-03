@@ -276,7 +276,7 @@ export function HomeStorefrontSections({
             />
             <div className="absolute inset-0 bg-gradient-to-t from-[#0B1A12]/90 via-[#0B1A12]/35 to-black/15" />
 
-            <span className="absolute top-3 end-3 text-[10px] font-semibold tracking-wide text-white/90 bg-black/45 backdrop-blur-sm px-2.5 py-1 rounded-full">
+            <span className="absolute top-3 end-3 text-[10px] font-semibold tracking-wide text-white/95 bg-black/60 px-2.5 py-1 rounded-full">
               {lang === 'ar' ? 'إعلان ممول' : 'Sponsored'}
             </span>
 
@@ -629,7 +629,7 @@ export function DiscountsOffersScreen({
                         toggleFavorite(item.id);
                       }}
                       aria-label={lang === 'ar' ? 'المفضلة' : 'Favorite'}
-                      className={`absolute top-2 end-2 w-7 h-7 rounded-full bg-white/90 backdrop-blur-sm shadow-sm flex items-center justify-center transition-colors ${
+                      className={`absolute top-2 end-2 w-7 h-7 rounded-full bg-white/95 shadow-sm flex items-center justify-center transition-colors ${
                         favoriteIds.includes(item.id)
                           ? 'text-[#C81E3A]'
                           : 'text-[#5A7265] hover:text-[#C81E3A]'

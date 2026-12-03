@@ -164,7 +164,7 @@ export function CitySelectorSheet({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/35 backdrop-blur-[3px]"
+      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/50"
       onClick={() => {
         setLocStep('idle');
         onClose();
@@ -450,7 +450,7 @@ export function FilterBottomSheet({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/35 backdrop-blur-[3px]"
+      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/50"
       onClick={onClose}
     >
       <motion.div
@@ -807,7 +807,7 @@ export function ContactSellerSheet({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/35 backdrop-blur-[3px]"
+      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/50"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'ar' ? 'التواصل مع المتجر' : 'Contact verified store'}

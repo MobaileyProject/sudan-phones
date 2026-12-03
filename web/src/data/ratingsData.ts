@@ -35,6 +35,82 @@ function summarizeMatchedReviews(
   };
 }
 
+export const EMPTY_RATING_SUMMARY: RatingSummary = Object.freeze({
+  average: 0,
+  count: 0,
+  breakdown: [0, 0, 0, 0, 0] as [number, number, number, number, number],
+  reviews: [],
+});
+
+export interface RatingIndex {
+  byStore: Map<string, RatingSummary>;
+  byProduct: Map<string, RatingSummary>;
+  byModel: Map<string, RatingSummary>;
+}
+
+/**
+ * Single linear pass O(R + L) index builder so card & store grids perform O(1) lookups.
+ */
+export function buildRatingIndex(
+  allReviews: RatingReview[],
+  listings: Listing[]
+): RatingIndex {
+  const storeBuckets = new Map<string, RatingReview[]>();
+  const productBuckets = new Map<string, RatingReview[]>();
+  const modelBuckets = new Map<string, RatingReview[]>();
+
+  const listingModelKey = new Map<string, string>();
+  for (const l of listings) {
+    listingModelKey.set(l.id, getPhoneModelRatingKey(l.brand, l.model));
+  }
+
+  for (const r of allReviews) {
+    if (r.targetType === 'store') {
+      let arr = storeBuckets.get(r.targetId);
+      if (!arr) {
+        arr = [];
+        storeBuckets.set(r.targetId, arr);
+      }
+      arr.push(r);
+    } else if (r.targetType === 'product') {
+      let pArr = productBuckets.get(r.targetId);
+      if (!pArr) {
+        pArr = [];
+        productBuckets.set(r.targetId, pArr);
+      }
+      pArr.push(r);
+
+      const mKey = r.modelKey || listingModelKey.get(r.targetId);
+      if (mKey) {
+        let mArr = modelBuckets.get(mKey);
+        if (!mArr) {
+          mArr = [];
+          modelBuckets.set(mKey, mArr);
+        }
+        mArr.push(r);
+      }
+    }
+  }
+
+  const byStore = new Map<string, RatingSummary>();
+  for (const [id, arr] of storeBuckets) {
+    byStore.set(id, summarizeMatchedReviews(arr));
+  }
+
+  const byProduct = new Map<string, RatingSummary>();
+  for (const [id, arr] of productBuckets) {
+    byProduct.set(id, summarizeMatchedReviews(arr));
+  }
+
+  const byModel = new Map<string, RatingSummary>();
+  for (const [key, arr] of modelBuckets) {
+    const linkedProductCount = new Set(arr.map((r) => r.targetId)).size;
+    byModel.set(key, summarizeMatchedReviews(arr, linkedProductCount));
+  }
+
+  return { byStore, byProduct, byModel };
+}
+
 /**
  * Computes rating summary for a single store or a single product listing.
  */
