@@ -47,6 +47,7 @@ import {
 } from '../../i18n/translations';
 import { usePrototype } from '../../store/PrototypeContext';
 import { api, uploadMediaFile } from '../../api/client';
+import { RealStoreMapPicker } from '../../components/RealStoreMapPicker';
 import {
   AuthFieldError,
   AuthFieldLabel,
@@ -458,7 +459,14 @@ export function MobileAppAuthScreens({
   const [recoveryNewPassword, setRecoveryNewPassword] = useState('');
   const [showRecoveryPassword, setShowRecoveryPassword] = useState(false);
   const [countdown, setCountdown] = useState(0);
+  const [countdownEndAt, setCountdownEndAt] = useState(0);
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const otpVerifiedRef = useRef(false);
+
+  const startCountdown = (seconds = 45) => {
+    setCountdown(seconds);
+    setCountdownEndAt(Date.now() + seconds * 1000);
+  };
 
   const clearError = () => {
     if (formError) setFormError('');
@@ -492,10 +500,24 @@ export function MobileAppAuthScreens({
   }, [screen, onNavigate]);
 
   useEffect(() => {
-    if (countdown <= 0) return;
-    const t = window.setInterval(() => setCountdown((c) => Math.max(0, c - 1)), 1000);
-    return () => window.clearInterval(t);
-  }, [countdown]);
+    if (countdownEndAt <= 0) return;
+    const syncRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((countdownEndAt - Date.now()) / 1000));
+      setCountdown(remaining);
+      if (remaining <= 0) {
+        setCountdownEndAt(0);
+      }
+    };
+    syncRemaining();
+    const t = window.setInterval(syncRemaining, 250);
+    window.addEventListener('focus', syncRemaining);
+    document.addEventListener('visibilitychange', syncRemaining);
+    return () => {
+      window.clearInterval(t);
+      window.removeEventListener('focus', syncRemaining);
+      document.removeEventListener('visibilitychange', syncRemaining);
+    };
+  }, [countdownEndAt]);
 
   // Directional icons that mirror for RTL vs LTR
   const BackIcon = lang === 'ar' ? ChevronRight : ChevronLeft;
@@ -620,36 +642,6 @@ export function MobileAppAuthScreens({
       });
     }
     setMapPickerOpen(true);
-  };
-
-  const handleMapCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const rawX = ((e.clientX - rect.left) / rect.width) * 100;
-    const rawY = ((e.clientY - rect.top) / rect.height) * 100;
-    const xPct = Math.max(8, Math.min(92, rawX));
-    const yPct = Math.max(10, Math.min(90, rawY));
-    const cityMeta = CITY_MAP_DATA[regCity];
-    const lat = Number((cityMeta.baseLat + ((50 - yPct) / 100) * 0.055).toFixed(4));
-    const lng = Number((cityMeta.baseLng + ((xPct - 50) / 100) * 0.065).toFixed(4));
-
-    let nearest = cityMeta.landmarks[0];
-    let minDist = Infinity;
-    for (const lm of cityMeta.landmarks) {
-      const d = Math.hypot(lm.xPct - xPct, lm.yPct - yPct);
-      if (d < minDist) {
-        minDist = d;
-        nearest = lm;
-      }
-    }
-
-    setDraftPin({
-      lat,
-      lng,
-      labelAr: minDist < 18 ? nearest.ar : `بالقرب من ${nearest.ar}`,
-      labelEn: minDist < 18 ? nearest.en : `Near ${nearest.en}`,
-      xPct,
-      yPct,
-    });
   };
 
   const handleConfirmMapPin = () => {
@@ -813,7 +805,8 @@ export function MobileAppAuthScreens({
       setOtpOrigin('register');
       setOtpDigits(['', '', '', '', '', '']);
       setOtpError('');
-      setCountdown(45);
+      otpVerifiedRef.current = false;
+      startCountdown(45);
       onNavigate('otp');
       pushToast('info', {
         ar: 'تم إنشاء حساب المتجر وإرسال رمز التحقق لإتمام تقديم مستندات التوثيق.',
@@ -920,7 +913,8 @@ export function MobileAppAuthScreens({
       setOtpOrigin(origin);
       setOtpDigits(['', '', '', '', '', '']);
       setOtpError('');
-      setCountdown(45);
+      otpVerifiedRef.current = false;
+      startCountdown(45);
       onNavigate('otp');
       pushToast('info', {
         ar:
@@ -1082,7 +1076,10 @@ export function MobileAppAuthScreens({
         return;
       }
 
-      await api.verifyOtp({ code, channel: otpChannel });
+      if (!otpVerifiedRef.current) {
+        await api.verifyOtp({ code, channel: otpChannel });
+        otpVerifiedRef.current = true;
+      }
 
       if (accountType === 'merchant') {
         if (submittedMerchantInfo && certificateFile?.file && idFrontFile?.file) {
@@ -2706,13 +2703,17 @@ export function MobileAppAuthScreens({
                     disabled={countdown > 0 || loadingMode !== null}
                     onClick={async () => {
                       const e164Phone = `${effectiveDialCode}${phoneDigits.replace(/\D/g, '')}`;
+                      setOtpDigits(['', '', '', '', '', '']);
+                      setOtpError('');
+                      otpVerifiedRef.current = false;
+                      window.setTimeout(() => otpRefs.current[0]?.focus(), 20);
                       try {
                         if (otpOrigin === 'recovery') {
                           await api.recoverPassword({ phone: e164Phone, channel: otpChannel });
                         } else {
                           await api.verifyOtp({ channel: otpChannel });
                         }
-                        setCountdown(45);
+                        startCountdown(45);
                         pushToast('info', {
                           ar: 'تمت إعادة إرسال رمز التحقق.',
                           en: 'Verification code resent.',
@@ -3047,113 +3048,24 @@ export function MobileAppAuthScreens({
                 </div>
               </div>
 
-              {/* Interactive Dark Cartographic Canvas */}
+              {/* Real Interactive Map (Leaflet + OSM + Search + GPS Blue Dot) */}
               <div className="p-4 space-y-4 overflow-y-auto thin-scroll auth-safe-bottom">
-                <div
-                  onClick={handleMapCanvasClick}
-                  role="application"
-                  aria-label={tText(AUTH_COPY.mapInteractiveAria, lang)}
-                  className="relative h-56 w-full rounded-[14px] overflow-hidden border border-[var(--border)] bg-[#0E1A17] cursor-crosshair select-none"
-                >
-                  <svg
-                    viewBox="0 0 360 220"
-                    fill="none"
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full"
-                  >
-                    <g stroke="rgba(255,255,255,0.06)" strokeWidth="1">
-                      <line x1="0" y1="44" x2="360" y2="44" />
-                      <line x1="0" y1="88" x2="360" y2="88" />
-                      <line x1="0" y1="132" x2="360" y2="132" />
-                      <line x1="0" y1="176" x2="360" y2="176" />
-                      <line x1="60" y1="0" x2="60" y2="220" />
-                      <line x1="120" y1="0" x2="120" y2="220" />
-                      <line x1="180" y1="0" x2="180" y2="220" />
-                      <line x1="240" y1="0" x2="240" y2="220" />
-                      <line x1="300" y1="0" x2="300" y2="220" />
-                    </g>
-
-                    <path
-                      d={
-                        regCity === 'port_sudan'
-                          ? 'M295 0 C282 55 318 115 288 220 L360 220 L360 0 Z'
-                          : 'M0 28 C115 48 215 12 360 44 L360 0 L0 0 Z'
-                      }
-                      fill="rgba(45, 212, 160, 0.14)"
-                    />
-
-                    <path
-                      d="M15 190 Q130 130 225 102 T345 58"
-                      stroke="rgba(45, 212, 160, 0.35)"
-                      strokeWidth="3.5"
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d="M80 12 Q145 105 178 212"
-                      stroke="rgba(255, 255, 255, 0.18)"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                    />
-                    <path
-                      d="M20 96 Q175 78 338 148"
-                      stroke="rgba(255, 255, 255, 0.14)"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-
-                  <span className="pointer-events-none absolute top-2.5 end-3 text-[12px] font-medium text-[var(--brand)]/80">
-                    {tText(CITY_MAP_DATA[regCity].waterLabel, lang)}
-                  </span>
-
-                  {/* Geographic landmark buttons (geometric x/y map coordinates) */}
-                  {CITY_MAP_DATA[regCity].landmarks.map((lm) => {
-                    const isSelected =
-                      Math.abs(draftPin.xPct - lm.xPct) < 4 &&
-                      Math.abs(draftPin.yPct - lm.yPct) < 4;
-                    return (
-                      <button
-                        key={lm.id}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDraftPin({
-                            lat: lm.lat,
-                            lng: lm.lng,
-                            labelAr: lm.ar,
-                            labelEn: lm.en,
-                            xPct: lm.xPct,
-                            yPct: lm.yPct,
-                          });
-                        }}
-                        style={{ left: `${lm.xPct}%`, top: `${lm.yPct}%` }}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 min-h-[36px] px-1 flex items-center"
-                      >
-                        <span
-                          className={`block px-2.5 py-1 rounded-[8px] text-[12px] font-medium whitespace-nowrap transition-colors ${
-                            isSelected
-                              ? 'bg-[var(--brand)] text-[var(--on-brand)] font-semibold'
-                              : 'bg-[var(--bg)]/90 text-[var(--text)] border border-[var(--border)] hover:border-[var(--brand)]'
-                          }`}
-                        >
-                          {lang === 'ar' ? lm.ar : lm.en}
-                        </span>
-                      </button>
-                    );
-                  })}
-
-                  {/* Active Dropped Pin */}
-                  <motion.div
-                    animate={{ left: `${draftPin.xPct}%`, top: `${draftPin.yPct}%` }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                    className="pointer-events-none absolute -translate-x-1/2 -translate-y-full z-20 flex flex-col items-center"
-                  >
-                    <div className="w-9 h-9 rounded-full bg-[var(--brand)] text-[var(--on-brand)] flex items-center justify-center shadow-lg ring-4 ring-[var(--brand)]/25">
-                      <MapPin className="w-5 h-5 stroke-[2.4]" aria-hidden="true" />
-                    </div>
-                    <div className="w-2 h-2 rounded-full bg-[var(--brand)] mt-1" />
-                  </motion.div>
-                </div>
+                <RealStoreMapPicker
+                  lat={draftPin.lat}
+                  lng={draftPin.lng}
+                  lang={lang}
+                  cityHintEn={formatCity(regCity, 'en')}
+                  onChange={(pt) =>
+                    setDraftPin({
+                      lat: pt.lat,
+                      lng: pt.lng,
+                      labelAr: pt.labelAr,
+                      labelEn: pt.labelEn,
+                      xPct: 50,
+                      yPct: 50,
+                    })
+                  }
+                />
 
                 {/* Quick District Shortcuts */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 thin-scroll">

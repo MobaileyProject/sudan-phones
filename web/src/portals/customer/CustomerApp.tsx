@@ -170,6 +170,15 @@ export function CustomerApp() {
 
   // Guest-first instant browsing (sign-in remains accessible in top bar & settings)
   const [entryScreen, setEntryScreen] = useState<MobileEntryScreen | null>(null);
+  const prevAuthScreenRef = useRef<MobileEntryScreen>('register');
+  const navigateAuthScreen = (next: MobileEntryScreen | null) => {
+    setEntryScreen((cur) => {
+      if (next === 'otp' && (cur === 'register' || cur === 'signin' || cur === 'recovery')) {
+        prevAuthScreenRef.current = cur;
+      }
+      return next;
+    });
+  };
   const authTheme: AuthThemeMode = 'light';
   const [signedInUser, setSignedInUser] = useState<{ name: string; phone: string; email?: string } | null>(() =>
     session.authenticated && me
@@ -183,9 +192,11 @@ export function CustomerApp() {
 
   useEffect(() => {
     if (session.authenticated) {
-      setEntryScreen((prev) =>
-        prev === 'otp' || prev === 'pending_review' ? prev : null
-      );
+      const isVerified = Boolean(session.phone_verified || session.email_verified);
+      setEntryScreen((prev) => {
+        if (prev === 'otp' || prev === 'pending_review' || prev === 'register') return prev;
+        return isVerified ? null : prev;
+      });
       if (me) {
         setSignedInUser({
           name: me.name || me.email || me.phone,
@@ -196,7 +207,7 @@ export function CustomerApp() {
     } else {
       setSignedInUser(null);
     }
-  }, [session.authenticated, me]);
+  }, [session.authenticated, session.phone_verified, session.email_verified, me]);
   const [tab, setTab] = useState<CustomerTab>('home');
   const [subScreen, setSubScreen] = useState<CustomerSubScreen>({ kind: 'none' });
   const [historyStack, setHistoryStack] = useState<CustomerSubScreen[]>([]);
@@ -499,7 +510,9 @@ export function CustomerApp() {
       if (entryScreen !== null) {
         if (entryScreen === 'signin' || entryScreen === 'register') {
           setEntryScreen(null);
-        } else if (entryScreen === 'otp' || entryScreen === 'recovery') {
+        } else if (entryScreen === 'otp') {
+          setEntryScreen(prevAuthScreenRef.current || 'register');
+        } else if (entryScreen === 'recovery') {
           setEntryScreen('signin');
         } else {
           setEntryScreen(null);
@@ -776,7 +789,7 @@ export function CustomerApp() {
         <MobileAppAuthScreens
           screen={entryScreen}
           authTheme="light"
-          onNavigate={(next) => setEntryScreen(next)}
+          onNavigate={(next) => navigateAuthScreen(next)}
           onEnterAppAsGuest={() => {
             setSignedInUser(null);
             setEntryScreen(null);

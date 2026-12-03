@@ -422,10 +422,14 @@ export async function uploadMediaFile(
     },
   });
   const { id, url, headers } = initRes.data;
-  const putRes = await fetch(url, {
+  // Use the unpatched WebView fetch when available so CapacitorHttp does not JSON-serialize binary PUT bytes.
+  const binaryFetch: typeof fetch =
+    (typeof window !== 'undefined' && (window as any).CapacitorWebFetch) || fetch;
+  const putBody = new Blob([buf], { type: contentType });
+  const putRes = await binaryFetch(url, {
     method: 'PUT',
     headers: { 'Content-Type': contentType, ...(headers || {}) },
-    body: buf,
+    body: putBody,
   });
   if (!putRes.ok) {
     throw new ApiError(putRes.status, 'UPLOAD_FAILED', 'Failed to upload file bytes');
