@@ -1,12 +1,16 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  ArrowUpDown,
   BarChart3,
   Bell,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Command,
   Copy,
   DollarSign,
   Download,
@@ -24,6 +28,7 @@ import {
   Menu,
   MessageCircle,
   MessageSquare,
+  Minus,
   MousePointerClick,
   Package,
   PauseCircle,
@@ -37,6 +42,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Store as StoreIcon,
   Trash2,
   TrendingUp,
@@ -77,6 +83,7 @@ import {
   TableRowsSkeleton,
   VerificationStatusLabel,
 } from '../../components/DesignSystem';
+import { CommandItem, QuickCommandModal } from '../../components/QuickCommandModal';
 import {
   MerchantAuthView,
   MerchantOnboardingFlow,
@@ -88,15 +95,22 @@ import { MerchantListingEditModal } from './MerchantListingEditModal';
 import { MerchantAdRequestModal } from './MerchantAdRequestModal';
 import { computeUsdRatePriceUpdates } from '../../utils/marketplaceHelpers';
 
+const RealStoreMapPicker = lazy(() =>
+  import('../../components/RealStoreMapPicker').then((m) => ({ default: m.RealStoreMapPicker }))
+);
+
 type MerchantSection =
   | 'dashboard'
   | 'inventory'
   | 'inbox'
+  | 'ads'
   | 'create_listing'
   | 'verification'
   | 'onboarding'
   | 'settings'
   | 'auth';
+
+type InventorySortMode = 'newest' | 'price_asc' | 'price_desc' | 'stock_asc' | 'views_desc';
 
 export function MerchantPortal() {
   const {
@@ -131,15 +145,20 @@ export function MerchantPortal() {
   } = usePrototype();
 
   const [section, setSection] = useState<MerchantSection>(() =>
-    session.authenticated ? 'dashboard' : 'auth'
+    !session.authenticated ? 'auth' : !session.merchant ? 'onboarding' : 'dashboard'
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Inventory Filters
+  // Inventory Filters & Sorting
   const [invSearch, setInvSearch] = useState('');
   const [invCondition, setInvCondition] = useState<'all' | DeviceCondition>('all');
   const [invStatus, setInvStatus] = useState<'all' | PublicationStatus>('all');
   const [invStockFilter, setInvStockFilter] = useState<'all' | 'in_stock' | 'out_of_stock'>('all');
+  const [invSort, setInvSort] = useState<InventorySortMode>('newest');
+  const [inlineStockBusyId, setInlineStockBusyId] = useState<string | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [checklistExpanded, setChecklistExpanded] = useState(false);
+  const [manualCoordsOpen, setManualCoordsOpen] = useState(false);
 
   // Quick Price & Stock Modal
   const [quickEditListing, setQuickEditListing] = useState<Listing | null>(null);
@@ -205,10 +224,12 @@ export function MerchantPortal() {
   React.useEffect(() => {
     if (!session.authenticated) {
       setSection('auth');
+    } else if (!session.merchant && section === 'dashboard') {
+      setSection('onboarding');
     } else if (section === 'auth') {
-      setSection('dashboard');
+      setSection(session.merchant ? 'dashboard' : 'onboarding');
     }
-  }, [session.authenticated]);
+  }, [session.authenticated, session.merchant, section]);
 
   const inboxUnread = messagesUnreadCount;
 
@@ -256,6 +277,8 @@ export function MerchantPortal() {
   );
 
   const activePublishedCount = storeListings.filter((l) => l.publicationStatus === 'published').length;
+  const pausedListingsCount = storeListings.filter((l) => l.publicationStatus === 'paused').length;
+  const activeAdsCount = merchantSponsoredAds.filter((a) => a.status === 'active').length;
   const outOfStockListings = storeListings.filter(
     (l) =>
       (l.condition === 'new' && (l.stockQty ?? 0) === 0) ||
@@ -265,9 +288,20 @@ export function MerchantPortal() {
     (l) => l.publicationStatus === 'needs_correction' || l.publicationStatus === 'flagged'
   ).length;
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const filteredInventory = useMemo(() => {
     const q = invSearch.trim().toLowerCase();
-    return storeListings.filter((l) => {
+    const list = storeListings.filter((l) => {
       if (invCondition !== 'all' && l.condition !== invCondition) return false;
       if (invStatus !== 'all' && l.publicationStatus !== invStatus) return false;
       if (invStockFilter === 'out_of_stock') {
@@ -291,7 +325,36 @@ export function MerchantPortal() {
       }
       return true;
     });
-  }, [storeListings, invSearch, invCondition, invStatus, invStockFilter]);
+    const sorted = [...list];
+    if (invSort === 'price_asc') sorted.sort((a, b) => a.priceSdg - b.priceSdg);
+    else if (invSort === 'price_desc') sorted.sort((a, b) => b.priceSdg - a.priceSdg);
+    else if (invSort === 'stock_asc') {
+      sorted.sort((a, b) => {
+        const sa = a.condition === 'new' ? a.stockQty ?? 0 : a.usedAvailability === 'available' ? 1 : 0;
+        const sb = b.condition === 'new' ? b.stockQty ?? 0 : b.usedAvailability === 'available' ? 1 : 0;
+        return sa - sb;
+      });
+    } else if (invSort === 'views_desc') {
+      sorted.sort((a, b) => (b.viewsCount ?? 0) - (a.viewsCount ?? 0));
+    }
+    return sorted;
+  }, [storeListings, invSearch, invCondition, invStatus, invStockFilter, invSort]);
+
+  const handleInlineStockStep = async (item: Listing, delta: number) => {
+    if (item.condition !== 'new' || inlineStockBusyId === item.id) return;
+    const nextQty = Math.max(0, (item.stockQty ?? 0) + delta);
+    if (nextQty === (item.stockQty ?? 0)) return;
+    setInlineStockBusyId(item.id);
+    try {
+      await updateListingQuick(
+        item.id,
+        { priceSdg: item.priceSdg, stockQty: nextQty },
+        { ar: me?.name || activeMerchantStore.name.ar, en: me?.name || activeMerchantStore.name.en }
+      );
+    } finally {
+      setInlineStockBusyId(null);
+    }
+  };
 
   const openQuickEdit = (item: Listing) => {
     setQuickEditListing(item);
@@ -454,7 +517,22 @@ export function MerchantPortal() {
     }
   };
 
-  const storePublicUrl = `http://13.53.46.243/sudan-phones/?store=${activeMerchantStore.id}`;
+  const publicOrigin =
+    (import.meta.env.VITE_PUBLIC_WEB_URL as string | undefined)?.replace(/\/$/, '') ||
+    (typeof window !== 'undefined' ? window.location.origin : 'https://mobiely.sd');
+  const storePublicUrl = `${publicOrigin}/?store=${activeMerchantStore.id}`;
+
+  const handleCopyStoreUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(storePublicUrl);
+      pushToast('success', {
+        ar: 'تم نسخ رابط متجرك بنجاح.',
+        en: 'Store link copied to clipboard.',
+      });
+    } catch {
+      pushToast('info', { ar: storePublicUrl, en: storePublicUrl });
+    }
+  };
 
   const openQrPoster = async () => {
     try {
@@ -633,16 +711,193 @@ export function MerchantPortal() {
     setAddStaffOpen(false);
   };
 
-  const navItems: { id: MerchantSection; ar: string; en: string; icon: React.ComponentType<{ className?: string }>; badge?: number; highlightBadge?: boolean }[] = [
-    { id: 'dashboard', ar: 'لوحة المتجر', en: 'Dashboard', icon: LayoutDashboard },
-    { id: 'inventory', ar: 'المخزون والإعلانات', en: 'Inventory', icon: Package, badge: storeListings.length },
-    { id: 'inbox', ar: 'رسائل العملاء', en: 'Inbox', icon: MessageSquare, badge: inboxUnread > 0 ? inboxUnread : undefined, highlightBadge: inboxUnread > 0 },
-    { id: 'create_listing', ar: 'إضافة هاتف', en: 'Add Phone', icon: Plus },
-    { id: 'verification', ar: 'حالة التوثيق', en: 'Verification', icon: ShieldCheck },
-    { id: 'onboarding', ar: 'بيانات وتوثيق المتجر', en: 'Store Onboarding', icon: StoreIcon },
-    { id: 'settings', ar: 'الإعدادات والفريق', en: 'Settings & Staff', icon: Settings },
-    { id: 'auth', ar: 'الحساب والدخول', en: 'Account & Sign In', icon: KeyRound },
+  const navGroups: Array<{
+    labelAr: string;
+    labelEn: string;
+    items: {
+      id: MerchantSection;
+      ar: string;
+      en: string;
+      icon: React.ComponentType<{ className?: string }>;
+      badge?: number;
+      highlightBadge?: boolean;
+      amberDot?: boolean;
+    }[];
+  }> = [
+    {
+      labelAr: 'العمليات اليومية',
+      labelEn: 'Daily Operations',
+      items: [
+        { id: 'dashboard', ar: 'لوحة المتجر', en: 'Dashboard', icon: LayoutDashboard },
+        {
+          id: 'inventory',
+          ar: 'المخزون والإعلانات',
+          en: 'Inventory',
+          icon: Package,
+          badge: storeListings.length,
+          amberDot: outOfStockListings.length > 0 || needsAttentionCount > 0,
+        },
+        {
+          id: 'inbox',
+          ar: 'رسائل العملاء',
+          en: 'Customer Inbox',
+          icon: MessageSquare,
+          badge: inboxUnread > 0 ? inboxUnread : undefined,
+          highlightBadge: inboxUnread > 0,
+        },
+        { id: 'create_listing', ar: 'إضافة هاتف', en: 'Add Phone', icon: Plus },
+      ],
+    },
+    {
+      labelAr: 'النمو والترويج',
+      labelEn: 'Growth & Ads',
+      items: [
+        {
+          id: 'ads',
+          ar: 'الحملات المموّلة',
+          en: 'Sponsored Ads',
+          icon: Megaphone,
+          badge: activeAdsCount > 0 ? activeAdsCount : undefined,
+        },
+      ],
+    },
+    {
+      labelAr: 'المتجر والفريق',
+      labelEn: 'Store & Team',
+      items: [
+        {
+          id: 'verification',
+          ar: activeMerchantStore.verificationStatus === 'verified' ? 'التوثيق والهوية' : 'توثيق المتجر',
+          en: activeMerchantStore.verificationStatus === 'verified' ? 'Verification & Identity' : 'Store Verification',
+          icon: ShieldCheck,
+          amberDot: activeMerchantStore.verificationStatus !== 'verified',
+        },
+        { id: 'settings', ar: 'الإعدادات والفريق', en: 'Settings & Staff', icon: Settings },
+      ],
+    },
   ];
+
+  const commandItems = useMemo<CommandItem[]>(() => {
+    const items: CommandItem[] = [
+      {
+        id: 'act-add-phone',
+        group: { ar: 'إجراءات سريعة', en: 'Quick Actions' },
+        title: { ar: 'إضافة هاتف جديد أو مستعمل', en: 'Add New or Used Phone' },
+        subtitle: { ar: 'معالج نشر هاتف جديد للمتجر', en: 'Launch the listing creation wizard' },
+        keywords: 'add listing create new phone إضافة هاتف جديد مستعمل',
+        icon: <Plus className="w-4 h-4" />,
+        onSelect: () => setSection('create_listing'),
+      },
+      {
+        id: 'act-bulk-price',
+        group: { ar: 'إجراءات سريعة', en: 'Quick Actions' },
+        title: { ar: 'تعديل جماعي للأسعار (نسبة % أو سعر الدولار)', en: 'Bulk Price Adjust (% or USD Rate)' },
+        subtitle: { ar: 'تحديث أسعار جميع الهواتف دفعة واحدة', en: 'Update all listings by percentage or SDG/USD rate' },
+        keywords: 'bulk price usd dollar exchange rate سعر الصرف دولار تعديل جماعي',
+        icon: <Percent className="w-4 h-4" />,
+        onSelect: () => setBulkPriceOpen(true),
+      },
+      {
+        id: 'act-qr',
+        group: { ar: 'إجراءات سريعة', en: 'Quick Actions' },
+        title: { ar: 'ملصق QR ورابط المتجر', en: 'Printable Store QR Poster & Link' },
+        subtitle: { ar: 'طباعة أو مشاركة رابط المتجر المباشر', en: 'Print poster or copy direct store link' },
+        keywords: 'qr code poster print share link ملصق باركود رابط',
+        icon: <QrCode className="w-4 h-4" />,
+        onSelect: () => openQrPoster(),
+      },
+      {
+        id: 'act-request-ad',
+        group: { ar: 'إجراءات سريعة', en: 'Quick Actions' },
+        title: { ar: 'طلب حملة إعلان مموّل عند فتح التطبيق', en: 'Request Sponsored App-Open Ad' },
+        subtitle: { ar: 'ترويج هاتف أو المتجر لجميع المستخدمين', en: 'Promote a listing or store to app visitors' },
+        keywords: 'ad campaign sponsor promote إعلان ممول ترويج حملة',
+        icon: <Megaphone className="w-4 h-4" />,
+        onSelect: () => setAdRequestOpen(true),
+      },
+      {
+        id: 'act-export-excel',
+        group: { ar: 'إجراءات سريعة', en: 'Quick Actions' },
+        title: { ar: 'تصدير المخزون إلى Excel (.xlsx)', en: 'Export Inventory to Excel (.xlsx)' },
+        keywords: 'excel export csv spreadsheet تصدير اكسل',
+        icon: <FileSpreadsheet className="w-4 h-4" />,
+        onSelect: () => handleExportExcel(),
+      },
+      {
+        id: 'nav-dashboard',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'لوحة المتجر والإحصائيات', en: 'Store Dashboard & Analytics' },
+        keywords: 'dashboard home overview stats لوحة الرئيسية احصائيات',
+        icon: <LayoutDashboard className="w-4 h-4" />,
+        onSelect: () => setSection('dashboard'),
+      },
+      {
+        id: 'nav-inventory',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'المخزون والإعلانات', en: 'Inventory & Listings' },
+        badge: String(storeListings.length),
+        keywords: 'inventory listings phones stock المخزون الهواتف',
+        icon: <Package className="w-4 h-4" />,
+        onSelect: () => setSection('inventory'),
+      },
+      {
+        id: 'nav-inbox',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'رسائل العملاء', en: 'Customer Inbox' },
+        badge: inboxUnread > 0 ? String(inboxUnread) : undefined,
+        keywords: 'inbox messages chat customers رسائل عملاء محادثات',
+        icon: <MessageSquare className="w-4 h-4" />,
+        onSelect: () => setSection('inbox'),
+      },
+      {
+        id: 'nav-ads',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'الحملات المموّلة ومعدل النقر (CTR)', en: 'Sponsored Ads & CTR Analytics' },
+        keywords: 'sponsored ads ctr impressions حملات ممولة',
+        icon: <Megaphone className="w-4 h-4" />,
+        onSelect: () => setSection('ads'),
+      },
+      {
+        id: 'nav-verification',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'التوثيق وهوية المتجر', en: 'Verification & Store Identity' },
+        keywords: 'verification onboarding docs توثيق مستندات',
+        icon: <ShieldCheck className="w-4 h-4" />,
+        onSelect: () => setSection('verification'),
+      },
+      {
+        id: 'nav-settings',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'إعدادات المتجر، الخريطة، والفريق', en: 'Store Settings, Map Pin & Staff' },
+        keywords: 'settings staff map gps phone whatsapp اعدادات فريق خريطة',
+        icon: <Settings className="w-4 h-4" />,
+        onSelect: () => setSection('settings'),
+      },
+    ];
+
+    for (const item of storeListings.slice(0, 30)) {
+      items.push({
+        id: `listing-${item.id}`,
+        group: { ar: 'هواتف مخزونك (تحديث سريع)', en: 'Your Inventory (Quick Edit)' },
+        title: {
+          ar: `${formatListingTitle(item.arabicBrandPrefix, item.model, 'ar')} (${item.storageGb} GB)`,
+          en: `${item.model} (${item.storageGb} GB)`,
+        },
+        subtitle: {
+          ar: `${formatSdg(item.priceSdg, 'ar')} · ${formatCondition(item.condition, 'ar')}`,
+          en: `${formatSdg(item.priceSdg, 'en')} · ${formatCondition(item.condition, 'en')}`,
+        },
+        keywords: `${item.brand} ${item.model} ${item.usedUnitCode || ''} ${item.storageGb}`,
+        badge: item.condition === 'new' ? `${item.stockQty ?? 0}` : undefined,
+        icon: <Edit3 className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          setSection('inventory');
+          openQuickEdit(item);
+        },
+      });
+    }
+    return items;
+  }, [storeListings, inboxUnread]);
 
   const isOwner = activeMerchantRoleView === 'owner';
 
@@ -651,12 +906,12 @@ export function MerchantPortal() {
       {/* Store Identity Block */}
       <div className="p-4 border-b border-slate-200 space-y-2.5">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[#0F6B5D] text-white flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-[#0F6B5D] text-white flex items-center justify-center shrink-0 shadow-xs">
             <StoreIcon className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <p className="text-xs font-bold text-slate-900 truncate">
-              {lang === 'ar' ? 'بوابة التاجر' : 'Merchant Portal'}
+              {lang === 'ar' ? 'بوابة التاجر — موبايلي' : 'Mobiely Store Portal'}
             </p>
             <p className="text-[11px] text-slate-500 truncate">
               {tText(activeMerchantStore.name, lang)}
@@ -666,43 +921,71 @@ export function MerchantPortal() {
         <VerificationStatusLabel status={activeMerchantStore.verificationStatus} lang={lang} />
       </div>
 
-      {/* Navigation Links */}
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto thin-scroll">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = section === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setSection(item.id);
-                setMobileNavOpen(false);
-              }}
-              className={`w-full h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-teal-50 text-[#0F6B5D] border border-teal-200/80'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 truncate">
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{lang === 'ar' ? item.ar : item.en}</span>
-              </span>
-              {item.badge !== undefined && (
-                <span
-                  className={`text-[11px] font-mono-num ${
-                    item.highlightBadge
-                      ? 'px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-bold'
-                      : 'text-slate-500'
+      {/* Grouped Navigation Links */}
+      <nav className="flex-1 p-3 space-y-4 overflow-y-auto thin-scroll">
+        {navGroups.map((group) => (
+          <div key={group.labelEn} className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              {lang === 'ar' ? group.labelAr : group.labelEn}
+            </p>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active =
+                section === item.id || (item.id === 'verification' && section === 'onboarding');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setSection(item.id);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`w-full h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-teal-50 text-[#0F6B5D] border border-teal-200/80 shadow-2xs'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{lang === 'ar' ? item.ar : item.en}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {item.amberDot && (
+                      <span className="w-2 h-2 rounded-full bg-amber-500" title={lang === 'ar' ? 'يحتاج متابعة' : 'Needs attention'} />
+                    )}
+                    {item.badge !== undefined && (
+                      <span
+                        className={`text-[11px] font-mono-num ${
+                          item.highlightBadge
+                            ? 'px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-bold'
+                            : active
+                              ? 'px-1.5 py-0.5 rounded-md bg-teal-100/80 text-[#0F6B5D] font-bold'
+                              : 'text-slate-500'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+            {group.labelEn === 'Growth & Ads' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  openQrPoster();
+                }}
+                className="w-full h-10 px-3 rounded-xl flex items-center gap-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              >
+                <QrCode className="w-4 h-4 shrink-0 text-[#0F6B5D]" />
+                <span className="truncate">{lang === 'ar' ? 'ملصق QR المتجر' : 'Store QR Poster'}</span>
+              </button>
+            )}
+          </div>
+        ))}
       </nav>
 
       {/* Store Scope Summary Footer */}
@@ -791,6 +1074,17 @@ export function MerchantPortal() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="hidden md:inline-flex h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 text-xs items-center gap-2 transition-colors"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'انتقال سريع...' : 'Quick jump...'}</span>
+              <kbd dir="ltr" className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono-num text-slate-500">
+                Ctrl+K
+              </kbd>
+            </button>
             <div className="relative">
               <button
                 type="button"
@@ -917,7 +1211,7 @@ export function MerchantPortal() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-4 lg:p-6 pb-24 lg:pb-8 max-w-6xl w-full mx-auto">
           {section === 'auth' && (
             <MerchantAuthView
               onAuthenticated={(mode) => {
@@ -951,9 +1245,194 @@ export function MerchantPortal() {
             />
           )}
 
+          {/* DEDICATED SPONSORED ADS WORKSPACE */}
+          {section === 'ads' && (() => {
+            const totalAdViews = merchantSponsoredAds.reduce((sum, a) => sum + a.impressions, 0);
+            const totalAdClicks = merchantSponsoredAds.reduce((sum, a) => sum + a.clicks, 0);
+            const storeAdCtr =
+              totalAdViews > 0 ? ((totalAdClicks / totalAdViews) * 100).toFixed(1) : '0.0';
+
+            return (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                      <Megaphone className="w-5 h-5 text-[#0F6B5D]" />
+                      {lang === 'ar' ? 'الحملات الإعلانية المموّلة ومعدل النقر (CTR)' : 'Sponsored Ads & Click-Through Analytics'}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {lang === 'ar'
+                        ? 'اعرض هاتفك أو متجرك للمشترين عند فتح تطبيق موبايلي وتابع مرات الظهور والنقرات لحظياً.'
+                        : 'Promote your store or top phone on Mobiely app-open and track live impressions, clicks, and CTR.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => refreshMerchantData()}
+                      className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      {lang === 'ar' ? 'تحديث' : 'Refresh'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAdRequestOpen(true)}
+                      className="h-9 px-4 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      {lang === 'ar' ? 'طلب إعلان مموّل جديد' : 'Request Sponsored Ad'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                      <Eye className="w-4 h-4 text-slate-400" />
+                      {lang === 'ar' ? 'مرات الظهور' : 'Ad Impressions'}
+                    </p>
+                    <p className="text-2xl font-bold text-slate-900 font-mono-num mt-1">
+                      {totalAdViews.toLocaleString('en-US')}
+                    </p>
+                  </div>
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200">
+                    <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                      <MousePointerClick className="w-4 h-4 text-[#0F6B5D]" />
+                      {lang === 'ar' ? 'نقرات العملاء على الإعلان' : 'Ad Clicks'}
+                    </p>
+                    <p className="text-2xl font-bold text-[#0F6B5D] font-mono-num mt-1">
+                      {totalAdClicks.toLocaleString('en-US')}
+                    </p>
+                  </div>
+                  <div className="bg-teal-50/70 p-4 rounded-2xl border border-teal-200">
+                    <p className="text-xs text-teal-900 flex items-center gap-1.5 font-semibold">
+                      <TrendingUp className="w-4 h-4 text-[#0F6B5D]" />
+                      {lang === 'ar' ? 'متوسط معدل النقر (CTR)' : 'Click-Through Rate'}
+                    </p>
+                    <p className="text-2xl font-extrabold text-[#0F6B5D] font-mono-num mt-1">
+                      {storeAdCtr}%
+                    </p>
+                  </div>
+                </div>
+
+                {merchantSponsoredAds.length === 0 ? (
+                  <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-2xl bg-teal-50 text-[#0F6B5D] flex items-center justify-center mx-auto">
+                      <Megaphone className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {lang === 'ar' ? 'لا توجد حملات إعلانية مموّلة لمتجرك بعد' : 'No sponsored campaigns yet'}
+                    </h3>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                      {lang === 'ar'
+                        ? 'اختر هاتفاً من مخزونك أو روّج لمتجرك بالكامل لتظهر صورتك عند فتح تطبيق موبايلي للمشترين في ولايتك أو جميع ولايات السودان.'
+                        : 'Promote a featured listing or your storefront on app launch to reach high-intent buyers in your city or nationwide.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setAdRequestOpen(true)}
+                      className="h-10 px-5 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      {lang === 'ar' ? 'ابدأ أول حملة إعلانية' : 'Launch First Campaign'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {merchantSponsoredAds.map((ad) => {
+                      const adCtr =
+                        ad.impressions > 0 ? ((ad.clicks / ad.impressions) * 100).toFixed(1) : '0.0';
+                      const linkedListing = ad.listingId
+                        ? listings.find((l) => l.id === ad.listingId)
+                        : undefined;
+                      return (
+                        <div
+                          key={ad.id}
+                          className="p-4 rounded-2xl border border-slate-200 bg-white flex flex-col sm:flex-row gap-4 items-start sm:items-center"
+                        >
+                          <div className="w-16 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
+                            <SafeImage src={ad.imageUrl} alt={tText(ad.title, lang)} aspectClass="w-16 h-20" />
+                          </div>
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
+                                  ad.status === 'active'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : ad.status === 'paused'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}
+                              >
+                                {ad.status === 'active'
+                                  ? lang === 'ar'
+                                    ? 'نشط الآن'
+                                    : 'Live Now'
+                                  : ad.status === 'paused'
+                                    ? lang === 'ar'
+                                      ? 'قيد المراجعة / متوقف'
+                                      : 'Pending / Paused'
+                                    : ad.status}
+                              </span>
+                              <span className="text-[11px] text-slate-500 font-mono-num" dir="ltr">
+                                {ad.startsAt} → {ad.endsAt}
+                              </span>
+                            </div>
+                            <p className="text-sm font-bold text-slate-900 truncate">
+                              {linkedListing
+                                ? formatListingTitle(linkedListing.arabicBrandPrefix, linkedListing.model, lang)
+                                : tText(ad.title, lang)}
+                            </p>
+                            <div className="h-1.5 w-full max-w-xs rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                style={{ width: `${Math.min(100, Math.max(4, Number(adCtr) * 3))}%` }}
+                                className="h-full rounded-full bg-[#0F6B5D]"
+                              />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 font-mono-num">
+                              <span>
+                                {ad.impressions.toLocaleString('en-US')} {lang === 'ar' ? 'ظهور' : 'views'}
+                              </span>
+                              <span>·</span>
+                              <span className="font-semibold text-slate-900">
+                                {ad.clicks.toLocaleString('en-US')} {lang === 'ar' ? 'نقرة' : 'clicks'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="sm:text-end shrink-0 flex sm:flex-col items-center sm:items-end gap-2">
+                            <span className="px-3 py-1 rounded-lg bg-teal-50 border border-teal-200 text-xs font-extrabold text-[#0F6B5D] font-mono-num">
+                              {adCtr}% CTR
+                            </span>
+                            {ad.dailyStats.length > 0 && (
+                              <div className="flex items-end gap-1 h-8">
+                                {ad.dailyStats.slice(-7).map((d) => {
+                                  const maxC = Math.max(...ad.dailyStats.map((x) => x.clicks), 1);
+                                  const h = Math.max(4, Math.round((d.clicks / maxC) * 28));
+                                  return (
+                                    <div
+                                      key={d.date}
+                                      title={`${d.date}: ${d.clicks} clicks / ${d.impressions} views`}
+                                      style={{ height: `${h}px` }}
+                                      className="w-2 rounded-t bg-[#0F6B5D]/80"
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* M-05: MERCHANT DASHBOARD */}
           {section === 'dashboard' && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               {/* Verification Gate Notice if not verified */}
               {activeMerchantStore.verificationStatus !== 'verified' && (
                 <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -975,6 +1454,55 @@ export function MerchantPortal() {
                 </div>
               )}
 
+              {/* Action-Needed Priority Strip (only appears when immediate tasks exist) */}
+              {(inboxUnread > 0 || outOfStockListings.length > 0 || needsAttentionCount > 0) && (
+                <div className="bg-gradient-to-l from-teal-50/90 to-white border border-teal-200/80 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                    <Sparkles className="w-4 h-4 text-[#0F6B5D] shrink-0" />
+                    <span>{lang === 'ar' ? 'مهام تحتاج متابعتك الآن:' : 'Needs your attention right now:'}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {inboxUnread > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSection('inbox')}
+                        className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        {lang === 'ar' ? `${inboxUnread} رسالة غير مقروءة` : `${inboxUnread} unread message(s)`}
+                      </button>
+                    )}
+                    {outOfStockListings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvStockFilter('out_of_stock');
+                          setInvStatus('all');
+                          setSection('inventory');
+                        }}
+                        className="h-8 px-3 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        {lang === 'ar' ? `${outOfStockListings.length} نفد مخزونه` : `${outOfStockListings.length} out of stock`}
+                      </button>
+                    )}
+                    {needsAttentionCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvStatus('flagged');
+                          setInvStockFilter('all');
+                          setSection('inventory');
+                        }}
+                        className="h-8 px-3 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-950 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        {lang === 'ar' ? `${needsAttentionCount} يحتاج تصحيح` : `${needsAttentionCount} needs fix`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">
@@ -982,18 +1510,58 @@ export function MerchantPortal() {
                   </h2>
                   <p className="text-xs text-slate-500">
                     {lang === 'ar'
-                      ? 'إحصائيات التصفح ونقرات التواصل الإجمالية خلال آخر 7 أيام.'
-                      : 'Aggregate listing views and contact clicks over the last 7 days.'}
+                      ? 'إحصائيات التصفح ونقرات التواصل والمهام السريعة لمتجرك خلال آخر 7 أيام.'
+                      : 'Live listing views, buyer leads, and quick actions over the last 7 days.'}
                   </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBulkPriceOpen(true)}
+                    disabled={storeListings.length === 0}
+                    className="h-9 px-3.5 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-50 text-[#0F6B5D] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45"
+                  >
+                    <Percent className="w-3.5 h-3.5" />
+                    {lang === 'ar' ? 'تعديل جماعي للأسعار' : 'Bulk Prices'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openQrPoster}
+                    className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-[#0F6B5D]" />
+                    {lang === 'ar' ? 'ملصق QR' : 'Store QR'}
+                  </button>
                 </div>
               </div>
 
-              {/* Guided 3-Step Store Launch Checklist */}
+              {/* Guided 3-Step Store Launch Checklist (Auto-collapses cleanly when 100% done!) */}
               {(() => {
                 const step1Done = activeMerchantStore.verificationStatus === 'verified';
                 const step2Done = storeListings.length >= 3;
                 const step3Done = qrSharedDone || activeMerchantStore.stats.views7d > 0;
                 const doneCount = [step1Done, step2Done, step3Done].filter(Boolean).length;
+                const allDone = doneCount === 3;
+                if (allDone && !checklistExpanded) {
+                  return (
+                    <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-2 font-semibold text-emerald-900">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        {lang === 'ar'
+                          ? 'انطلاقة متجرك مكتملة 100% — المتجر موثّق ومنشور ومرئي للمشترين.'
+                          : 'Store setup 100% complete — verified, stocked, and visible to buyers.'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setChecklistExpanded(true)}
+                        className="text-[11px] font-bold text-emerald-800 hover:underline inline-flex items-center gap-1"
+                      >
+                        {lang === 'ar' ? 'عرض الخطوات' : 'Show steps'}
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                }
                 return (
                   <div className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1007,9 +1575,21 @@ export function MerchantPortal() {
                             : `${doneCount} of 3 essential setup steps completed for buyer visibility.`}
                         </p>
                       </div>
-                      <span className="text-xs font-bold text-[#0F6B5D] tabular-nums">
-                        {Math.round((doneCount / 3) * 100)}%
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-[#0F6B5D] tabular-nums">
+                          {Math.round((doneCount / 3) * 100)}%
+                        </span>
+                        {allDone && (
+                          <button
+                            type="button"
+                            onClick={() => setChecklistExpanded(false)}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 inline-flex items-center gap-0.5"
+                          >
+                            {lang === 'ar' ? 'إخفاء' : 'Hide'}
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                       <button
@@ -1119,9 +1699,17 @@ export function MerchantPortal() {
                 </div>
               ) : (
                 <>
-                  {/* 4-Column KPI Strip (Strictly Discovery & Stock Metrics — NO revenue/orders!) */}
+                  {/* Clickable 4-Column KPI Strip */}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvStatus('published');
+                        setInvStockFilter('all');
+                        setSection('inventory');
+                      }}
+                      className="bg-white border border-slate-200 hover:border-[#0F6B5D]/50 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                    >
                       <p className="text-xs text-slate-500">
                         {lang === 'ar' ? 'الإعلانات المنشورة' : 'Active Live Listings'}
                       </p>
@@ -1133,9 +1721,17 @@ export function MerchantPortal() {
                           ? `من أصل ${storeListings.length} إعلان في المخزون`
                           : `of ${storeListings.length} total items`}
                       </p>
-                    </div>
+                    </button>
 
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvStockFilter('out_of_stock');
+                        setInvStatus('all');
+                        setSection('inventory');
+                      }}
+                      className="bg-white border border-slate-200 hover:border-amber-400 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                    >
                       <p className="text-xs text-slate-500">
                         {lang === 'ar' ? 'تنبيهات نفاد المخزون' : 'Out-of-Stock Alerts'}
                       </p>
@@ -1155,9 +1751,16 @@ export function MerchantPortal() {
                             ? 'المخزون محدّث'
                             : 'Inventory up to date'}
                       </p>
-                    </div>
+                    </button>
 
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInvSort('views_desc');
+                        setSection('inventory');
+                      }}
+                      className="bg-white border border-slate-200 hover:border-[#0F6B5D]/50 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                    >
                       <p className="text-xs text-slate-500">
                         {lang === 'ar' ? 'مشاهدات المتجر والإعلانات (7 أيام)' : 'Store & Listing Views (7d)'}
                       </p>
@@ -1167,24 +1770,34 @@ export function MerchantPortal() {
                       <p className="text-[11px] text-emerald-700 font-medium">
                         {lang === 'ar' ? 'تصفح طبيعي من تطبيق العملاء' : 'Organic customer discovery'}
                       </p>
-                    </div>
+                    </button>
 
-                    <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => setSection('inbox')}
+                      className="bg-white border border-slate-200 hover:border-[#0F6B5D]/50 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                    >
                       <p className="text-xs text-slate-500">
-                        {lang === 'ar' ? 'نقرات واتساب والاتصال (إجمالي)' : 'Aggregate Contact Clicks (7d)'}
+                        {lang === 'ar' ? 'نقرات واتساب والاتصال (7 أيام)' : 'Buyer Contact Clicks (7d)'}
                       </p>
                       <p className="text-2xl font-bold text-[#0F6B5D] font-mono-num">
                         {activeMerchantStore.stats.contactClicks7d.toLocaleString('en-US')}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        {lang === 'ar' ? 'مجمّعة بدون كشف هوية العميل' : 'Anonymized aggregate leads'}
+                        {inboxUnread > 0
+                          ? lang === 'ar'
+                            ? `${inboxUnread} رسالة جديدة في الصندوق`
+                            : `${inboxUnread} unread in inbox`
+                          : lang === 'ar'
+                            ? 'مجمّعة بدون كشف هوية العميل'
+                            : 'Anonymized aggregate leads'}
                       </p>
-                    </div>
+                    </button>
                   </div>
 
                   {/* Chart + Quick Actions Row */}
                   <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-5">
-                    {/* Clean Readable 7-Day Bar Chart */}
+                    {/* Clean Readable 7-Day Bar Chart with REAL Views & Contacts */}
                     <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
@@ -1195,8 +1808,8 @@ export function MerchantPortal() {
                           </h3>
                           <p className="text-[11px] text-slate-500">
                             {lang === 'ar'
-                              ? 'إجمالي التفاعل اليومي على أجهزة متجرك'
-                              : 'Daily aggregate discovery & WhatsApp/call handoffs'}
+                              ? 'إجمالي التفاعل اليومي على أجهزة متجرك (بيانات حية)'
+                              : 'Live daily discovery views & WhatsApp/call handoffs'}
                           </p>
                         </div>
                         <div className="flex items-center gap-4 text-[11px] text-slate-600">
@@ -1212,32 +1825,42 @@ export function MerchantPortal() {
                       </div>
 
                       {activeMerchantStore.stats.dailyViews.length > 0 ? (
-                        <div className="grid grid-cols-7 gap-2 items-end h-44 pt-4">
+                        <div className="grid grid-cols-7 gap-2 items-end h-48 pt-4">
                           {activeMerchantStore.stats.dailyViews.map((d, idx) => {
                             const maxV = Math.max(
                               ...activeMerchantStore.stats.dailyViews.map((x) => x.views),
                               1
                             );
-                            const vHeight = Math.max(12, Math.round((d.views / maxV) * 115));
-                            const cHeight = Math.max(8, Math.round((d.contacts / maxV) * 260));
+                            const maxC = Math.max(
+                              ...activeMerchantStore.stats.dailyViews.map((x) => x.contacts),
+                              1
+                            );
+                            const vHeight = Math.max(10, Math.round((d.views / maxV) * 110));
+                            const cHeight =
+                              d.contacts > 0
+                                ? Math.max(12, Math.round((d.contacts / maxC) * 90))
+                                : 4;
                             return (
-                              <div key={idx} className="flex flex-col items-center gap-1.5">
-                                <div className="flex items-end gap-1 h-32">
+                              <div key={idx} className="flex flex-col items-center gap-1">
+                                <span className="text-[10px] font-mono-num text-slate-400">
+                                  {d.views}
+                                </span>
+                                <div className="flex items-end gap-1 h-28">
                                   <div
-                                    title={`${d.views} views`}
+                                    title={`${d.views} ${lang === 'ar' ? 'مشاهدة' : 'views'}`}
                                     style={{ height: `${vHeight}px` }}
-                                    className="w-3.5 sm:w-4 rounded-t bg-slate-200"
+                                    className="w-3.5 sm:w-4 rounded-t bg-slate-200 hover:bg-slate-300 transition-colors"
                                   />
                                   <div
-                                    title={`${d.contacts} contact clicks`}
-                                    style={{ height: `${Math.min(115, cHeight)}px` }}
-                                    className="w-3.5 sm:w-4 rounded-t bg-[#0F6B5D]"
+                                    title={`${d.contacts} ${lang === 'ar' ? 'نقرة تواصل' : 'contact clicks'}`}
+                                    style={{ height: `${cHeight}px` }}
+                                    className="w-3.5 sm:w-4 rounded-t bg-[#0F6B5D] hover:bg-[#0B5348] transition-colors"
                                   />
                                 </div>
-                                <span className="text-[10px] font-medium text-slate-600">
+                                <span className="text-[10px] font-semibold text-slate-600">
                                   {tText(d.day, lang)}
                                 </span>
-                                <span className="text-[10px] font-mono-num text-slate-400">
+                                <span className="text-[10px] font-mono-num font-bold text-[#0F6B5D]">
                                   {d.contacts}
                                 </span>
                               </div>
@@ -1251,10 +1874,10 @@ export function MerchantPortal() {
                       )}
                     </div>
 
-                    {/* Quick Actions & Out-of-Stock Alerts */}
+                    {/* Quick Actions & Sponsored Ad Shortcut */}
                     <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
                       <h3 className="text-sm font-bold text-slate-900">
-                        {lang === 'ar' ? 'إجراءات سريعة وتنبيهات' : 'Quick Actions & Alerts'}
+                        {lang === 'ar' ? 'إجراءات سريعة' : 'Quick Actions'}
                       </h3>
                       <div className="space-y-2">
                         <button
@@ -1275,10 +1898,20 @@ export function MerchantPortal() {
                         </button>
                         <button
                           type="button"
-                          onClick={openQrPoster}
+                          onClick={() => setSection('ads')}
                           className="w-full h-10 px-4 rounded-xl border border-teal-200 bg-teal-50/70 hover:bg-teal-50 text-[#0F6B5D] text-xs font-semibold flex items-center justify-center gap-2"
                         >
-                          <QrCode className="w-4 h-4" />
+                          <Megaphone className="w-4 h-4" />
+                          {lang === 'ar'
+                            ? `الحملات المموّلة (${activeAdsCount} نشط)`
+                            : `Sponsored Ads (${activeAdsCount} live)`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openQrPoster}
+                          className="w-full h-10 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-2"
+                        >
+                          <QrCode className="w-4 h-4 text-[#0F6B5D]" />
                           {lang === 'ar' ? 'ملصق QR قابل للطباعة للمتجر' : 'Printable Store QR Poster'}
                         </button>
                       </div>
@@ -1289,7 +1922,7 @@ export function MerchantPortal() {
                             <AlertTriangle className="w-3.5 h-3.5" />
                             {lang === 'ar' ? 'هواتف نفذت كميتها' : 'Out-of-Stock Items'}
                           </p>
-                          {outOfStockListings.map((item) => (
+                          {outOfStockListings.slice(0, 4).map((item) => (
                             <div
                               key={item.id}
                               className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex items-center justify-between gap-2 text-xs"
@@ -1327,19 +1960,31 @@ export function MerchantPortal() {
                             : 'Enter today’s SDG/USD rate to recalculate all USD-linked listings in one click (rounded to nearest 1,000 SDG).'}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <div className="relative">
-                          <input
-                            type="number"
-                            min={100}
-                            step={10}
-                            dir="ltr"
-                            value={quickUsdRate}
-                            onChange={(e) => setQuickUsdRate(e.target.value)}
-                            aria-label="USD to SDG rate"
-                            className="w-32 h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#0F6B5D]"
-                          />
-                        </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQuickUsdRate(String(Math.max(100, (Number(quickUsdRate) || 2700) - 50)))}
+                          className="h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-mono-num font-bold text-slate-700"
+                        >
+                          -50
+                        </button>
+                        <input
+                          type="number"
+                          min={100}
+                          step={10}
+                          dir="ltr"
+                          value={quickUsdRate}
+                          onChange={(e) => setQuickUsdRate(e.target.value)}
+                          aria-label="USD to SDG rate"
+                          className="w-28 h-9 px-3 rounded-xl border border-slate-200 text-xs font-mono-num font-bold text-slate-900 focus:outline-none focus:border-[#0F6B5D]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setQuickUsdRate(String((Number(quickUsdRate) || 2700) + 50))}
+                          className="h-9 px-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-mono-num font-bold text-slate-700"
+                        >
+                          +50
+                        </button>
                         <button
                           type="button"
                           disabled={quickUsdBusy || usdRatePreview.length === 0}
@@ -1379,219 +2024,6 @@ export function MerchantPortal() {
                       </p>
                     )}
                   </div>
-
-                  {/* Sponsored App-Open Ads Performance & Click-Through Rates (Store Owner View) */}
-                  {(() => {
-                    const totalAdViews = merchantSponsoredAds.reduce((sum, a) => sum + a.impressions, 0);
-                    const totalAdClicks = merchantSponsoredAds.reduce((sum, a) => sum + a.clicks, 0);
-                    const storeAdCtr =
-                      totalAdViews > 0 ? ((totalAdClicks / totalAdViews) * 100).toFixed(1) : '0.0';
-
-                    return (
-                      <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                              <Megaphone className="w-4 h-4 text-[#0F6B5D]" />
-                              {lang === 'ar'
-                                ? 'أداء الإعلانات المموّلة عند فتح التطبيق ومعدل النقر (CTR)'
-                                : 'Sponsored App-Open Ads & Click-Through Rates (CTR)'}
-                            </h3>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              {lang === 'ar'
-                                ? 'متابعة مباشرة لمرات ظهور صورة إعلانك ونقرات العملاء للانتقال إلى منتجك.'
-                                : 'Live tracking of app-open ad impressions, product clicks, and click-through rate for your store.'}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setAdRequestOpen(true)}
-                              className="h-8 px-3 rounded-lg bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                            >
-                              <Megaphone className="w-3.5 h-3.5" />
-                              {lang === 'ar' ? 'طلب إعلان مموّل' : 'Request Sponsored Ad'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => refreshMerchantData()}
-                              className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                              {lang === 'ar' ? 'تحديث' : 'Refresh'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {merchantSponsoredAds.length === 0 ? (
-                          <div className="p-5 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-center space-y-1.5">
-                            <p className="text-xs font-semibold text-slate-700">
-                              {lang === 'ar'
-                                ? 'لا توجد حملات إعلانية مموّلة نشطة لمتجرك حالياً.'
-                                : 'No sponsored app-open ad campaigns for your store yet.'}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
-                              {lang === 'ar'
-                                ? 'عند تفعيل إعلان مموّل عبر إدارة موبايلي، ستظهر هنا إحصائيات المشاهدات والنقرات ومعدل النقر (CTR) تلقائياً.'
-                                : 'Once an app-open ad is activated by Mobiely Admin, impressions, clicks, and CTR will appear here automatically.'}
-                            </p>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="grid grid-cols-3 gap-3">
-                              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                                <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                                  <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                  {lang === 'ar' ? 'مرات الظهور' : 'Ad Impressions'}
-                                </p>
-                                <p className="text-lg font-bold text-slate-900 font-mono-num mt-0.5">
-                                  {totalAdViews.toLocaleString('en-US')}
-                                </p>
-                              </div>
-                              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
-                                <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                                  <MousePointerClick className="w-3.5 h-3.5 text-[#0F6B5D]" />
-                                  {lang === 'ar' ? 'نقرات الإعلان' : 'Ad Clicks'}
-                                </p>
-                                <p className="text-lg font-bold text-[#0F6B5D] font-mono-num mt-0.5">
-                                  {totalAdClicks.toLocaleString('en-US')}
-                                </p>
-                              </div>
-                              <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200/80">
-                                <p className="text-[11px] text-teal-900 flex items-center gap-1 font-medium">
-                                  <TrendingUp className="w-3.5 h-3.5 text-[#0F6B5D]" />
-                                  {lang === 'ar' ? 'معدل النقر (CTR)' : 'Click-Through Rate'}
-                                </p>
-                                <p className="text-lg font-extrabold text-[#0F6B5D] font-mono-num mt-0.5">
-                                  {storeAdCtr}%
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="space-y-3">
-                              {merchantSponsoredAds.map((ad) => {
-                                const adCtr =
-                                  ad.impressions > 0
-                                    ? ((ad.clicks / ad.impressions) * 100).toFixed(1)
-                                    : '0.0';
-                                const linkedListing = ad.listingId
-                                  ? listings.find((l) => l.id === ad.listingId)
-                                  : undefined;
-
-                                return (
-                                  <div
-                                    key={ad.id}
-                                    className="p-3.5 rounded-xl border border-slate-200 bg-white flex flex-col sm:flex-row gap-3.5 items-start sm:items-center"
-                                  >
-                                    <div className="w-16 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0">
-                                      <SafeImage
-                                        src={ad.imageUrl}
-                                        alt={tText(ad.title, lang)}
-                                        aspectClass="w-16 h-20"
-                                      />
-                                    </div>
-
-                                    <div className="flex-1 min-w-0 space-y-1.5">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span
-                                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${
-                                            ad.status === 'active'
-                                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                              : 'bg-slate-100 text-slate-600 border-slate-200'
-                                          }`}
-                                        >
-                                          {ad.status === 'active'
-                                            ? lang === 'ar'
-                                              ? 'نشط الآن'
-                                              : 'Live Now'
-                                            : ad.status}
-                                        </span>
-                                        <span className="text-[11px] text-slate-500 font-mono-num" dir="ltr">
-                                          {ad.startsAt} → {ad.endsAt}
-                                        </span>
-                                      </div>
-
-                                      <p className="text-xs font-bold text-slate-900 truncate">
-                                        {linkedListing
-                                          ? formatListingTitle(
-                                              linkedListing.arabicBrandPrefix,
-                                              linkedListing.model,
-                                              lang
-                                            )
-                                          : tText(ad.title, lang)}
-                                      </p>
-
-                                      <div className="h-1.5 w-full max-w-xs rounded-full bg-slate-100 overflow-hidden">
-                                        <div
-                                          style={{
-                                            width: `${Math.min(100, Math.max(4, Number(adCtr) * 3))}%`,
-                                          }}
-                                          className="h-full rounded-full bg-[#0F6B5D]"
-                                        />
-                                      </div>
-
-                                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 font-mono-num">
-                                        <span>
-                                          {ad.impressions.toLocaleString('en-US')}{' '}
-                                          {lang === 'ar' ? 'ظهور' : 'views'}
-                                        </span>
-                                        <span>·</span>
-                                        <span className="font-semibold text-slate-900">
-                                          {ad.clicks.toLocaleString('en-US')}{' '}
-                                          {lang === 'ar' ? 'نقرة' : 'clicks'}
-                                        </span>
-                                        {ad.avgTimeToClickMs != null && ad.avgTimeToClickMs > 0 && (
-                                          <>
-                                            <span>·</span>
-                                            <span>
-                                              {lang === 'ar' ? 'متوسط النقر ' : 'Avg tap '}
-                                              {(ad.avgTimeToClickMs / 1000).toFixed(1)}s
-                                            </span>
-                                          </>
-                                        )}
-                                      </div>
-                                    </div>
-
-                                    <div className="sm:text-end shrink-0 flex sm:flex-col items-center sm:items-end gap-2">
-                                      <span className="px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 text-xs font-extrabold text-[#0F6B5D] font-mono-num">
-                                        {adCtr}% CTR
-                                      </span>
-                                      {ad.dailyStats.length > 0 && (
-                                        <div
-                                          className="flex items-end gap-1 h-8"
-                                          title={
-                                            lang === 'ar'
-                                              ? 'النقرات اليومية الأخيرة'
-                                              : 'Recent daily clicks'
-                                          }
-                                        >
-                                          {ad.dailyStats.slice(-7).map((d) => {
-                                            const maxC = Math.max(
-                                              ...ad.dailyStats.map((x) => x.clicks),
-                                              1
-                                            );
-                                            const h = Math.max(4, Math.round((d.clicks / maxC) * 28));
-                                            return (
-                                              <div
-                                                key={d.date}
-                                                title={`${d.date}: ${d.clicks} clicks / ${d.impressions} views`}
-                                                style={{ height: `${h}px` }}
-                                                className="w-2 rounded-t bg-[#0F6B5D]/80"
-                                              />
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })()}
                 </>
               )}
             </div>
@@ -1663,9 +2095,92 @@ export function MerchantPortal() {
                 </div>
               </div>
 
-              {/* Filter Toolbar */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="relative">
+              {/* 1-Click Quick Status Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    {
+                      id: 'all',
+                      labelAr: 'الكل',
+                      labelEn: 'All',
+                      count: storeListings.length,
+                      active: invStatus === 'all' && invStockFilter === 'all',
+                      onClick: () => {
+                        setInvStatus('all');
+                        setInvStockFilter('all');
+                      },
+                    },
+                    {
+                      id: 'published',
+                      labelAr: 'منشور',
+                      labelEn: 'Published',
+                      count: activePublishedCount,
+                      active: invStatus === 'published' && invStockFilter === 'all',
+                      onClick: () => {
+                        setInvStatus('published');
+                        setInvStockFilter('all');
+                      },
+                    },
+                    {
+                      id: 'paused',
+                      labelAr: 'متوقف مؤقتاً',
+                      labelEn: 'Paused',
+                      count: pausedListingsCount,
+                      active: invStatus === 'paused',
+                      onClick: () => {
+                        setInvStatus('paused');
+                        setInvStockFilter('all');
+                      },
+                    },
+                    {
+                      id: 'out_of_stock',
+                      labelAr: 'نفد المخزون',
+                      labelEn: 'Out of Stock',
+                      count: outOfStockListings.length,
+                      active: invStockFilter === 'out_of_stock',
+                      onClick: () => {
+                        setInvStatus('all');
+                        setInvStockFilter('out_of_stock');
+                      },
+                    },
+                    {
+                      id: 'needs_fix',
+                      labelAr: 'يحتاج تصحيح',
+                      labelEn: 'Needs Fix',
+                      count: needsAttentionCount,
+                      active: invStatus === 'flagged' || invStatus === 'needs_correction',
+                      onClick: () => {
+                        setInvStatus('flagged');
+                        setInvStockFilter('all');
+                      },
+                    },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={pill.onClick}
+                    className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      pill.active
+                        ? 'bg-[#0F6B5D] text-white border-[#0F6B5D]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <span>{lang === 'ar' ? pill.labelAr : pill.labelEn}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-num ${
+                        pill.active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {pill.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Filter & Sort Toolbar */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                <div className="relative lg:col-span-2">
                   <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -1685,15 +2200,6 @@ export function MerchantPortal() {
                   <option value="used">{lang === 'ar' ? 'مستعمل (قطعة فردية)' : 'Used (Single Unit)'}</option>
                 </select>
                 <select
-                  value={invStockFilter}
-                  onChange={(e) => setInvStockFilter(e.target.value as 'all' | 'in_stock' | 'out_of_stock')}
-                  className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium"
-                >
-                  <option value="all">{lang === 'ar' ? 'كل حالات التوفر' : 'All Availability'}</option>
-                  <option value="in_stock">{lang === 'ar' ? 'متوفر حالياً' : 'Available / In Stock'}</option>
-                  <option value="out_of_stock">{lang === 'ar' ? 'نفد المخزون / مباع' : 'Out of Stock / Sold'}</option>
-                </select>
-                <select
                   value={invStatus}
                   onChange={(e) => setInvStatus(e.target.value as 'all' | PublicationStatus)}
                   className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium"
@@ -1706,6 +2212,18 @@ export function MerchantPortal() {
                   <option value="needs_correction">{formatPublicationStatus('needs_correction', lang)}</option>
                   <option value="flagged">{formatPublicationStatus('flagged', lang)}</option>
                   <option value="removed_suspended">{formatPublicationStatus('removed_suspended', lang)}</option>
+                </select>
+                <select
+                  value={invSort}
+                  onChange={(e) => setInvSort(e.target.value as InventorySortMode)}
+                  aria-label={lang === 'ar' ? 'ترتيب المخزون' : 'Sort inventory'}
+                  className="h-10 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium"
+                >
+                  <option value="newest">{lang === 'ar' ? 'الترتيب: الأحدث' : 'Sort: Newest'}</option>
+                  <option value="price_asc">{lang === 'ar' ? 'السعر: الأقل أولاً' : 'Price: Low → High'}</option>
+                  <option value="price_desc">{lang === 'ar' ? 'السعر: الأعلى أولاً' : 'Price: High → Low'}</option>
+                  <option value="stock_asc">{lang === 'ar' ? 'الأقل مخزوناً أولاً' : 'Lowest Stock First'}</option>
+                  <option value="views_desc">{lang === 'ar' ? 'الأكثر مشاهدة' : 'Most Viewed'}</option>
                 </select>
               </div>
 
@@ -1792,19 +2310,42 @@ export function MerchantPortal() {
                                 </td>
                                 <td className="py-3 px-3 whitespace-nowrap">
                                   {item.condition === 'new' ? (
-                                    <span
-                                      className={`font-semibold font-mono-num ${
-                                        (item.stockQty ?? 0) === 0 ? 'text-red-700' : 'text-slate-800'
-                                      }`}
-                                    >
-                                      {item.stockQty ?? 0}{' '}
-                                      {lang === 'ar' ? 'قطعة (مخزون)' : 'in stock'}
-                                    </span>
+                                    <div className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        disabled={inlineStockBusyId === item.id || (item.stockQty ?? 0) <= 0}
+                                        onClick={() => handleInlineStockStep(item, -1)}
+                                        aria-label={lang === 'ar' ? 'إنقاص قطعة' : 'Decrease stock'}
+                                        className="w-6 h-6 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 inline-flex items-center justify-center disabled:opacity-35"
+                                      >
+                                        <Minus className="w-3 h-3" />
+                                      </button>
+                                      <span
+                                        className={`min-w-[24px] text-center font-bold font-mono-num ${
+                                          (item.stockQty ?? 0) === 0 ? 'text-red-700' : 'text-slate-800'
+                                        }`}
+                                      >
+                                        {item.stockQty ?? 0}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={inlineStockBusyId === item.id}
+                                        onClick={() => handleInlineStockStep(item, 1)}
+                                        aria-label={lang === 'ar' ? 'زيادة قطعة' : 'Increase stock'}
+                                        className="w-6 h-6 rounded-md border border-slate-200 bg-white hover:bg-teal-50 hover:border-[#0F6B5D] text-slate-700 inline-flex items-center justify-center disabled:opacity-35"
+                                      >
+                                        <Plus className="w-3 h-3" />
+                                      </button>
+                                    </div>
                                   ) : (
                                     <span className="text-slate-700 font-medium">
                                       {formatUsedAvailability(item.usedAvailability, lang)}
                                     </span>
                                   )}
+                                  <span className="block text-[10px] text-slate-400 font-mono-num mt-0.5">
+                                    {item.viewsCount ?? 0} {lang === 'ar' ? 'مشاهدة' : 'views'} · {item.contactClicks ?? 0}{' '}
+                                    {lang === 'ar' ? 'تواصل' : 'leads'}
+                                  </span>
                                 </td>
                                 <td className="py-3 px-3">
                                   <PublicationStatusLabel status={item.publicationStatus} lang={lang} />
@@ -2152,57 +2693,95 @@ export function MerchantPortal() {
                     />
                   </div>
 
-                  {/* Verified Store GPS Map Pin */}
+                  {/* Interactive Store Map Pin (Leaflet OSM + Search + GPS Blue Dot) */}
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                         <MapPin className="w-4 h-4 text-[#0F6B5D]" />
-                        {lang === 'ar' ? 'دبوس موقع المتجر على خرائط قوقل (GPS)' : 'Verified Store Map Pin (GPS)'}
+                        {lang === 'ar' ? 'موقع المتجر على الخريطة (GPS)' : 'Store Location on Interactive Map'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleDetectGps}
-                        className="h-8 px-3 rounded-lg bg-white border border-teal-200 text-[#0F6B5D] hover:bg-teal-50 text-[11px] font-semibold"
-                      >
-                        {lang === 'ar' ? 'تحديد موقعي الحالي' : 'Use Current GPS'}
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          {lang === 'ar' ? 'خط العرض (Latitude)' : 'Latitude'}
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          dir="ltr"
-                          value={sLat}
-                          onChange={(e) => {
-                            setSLat(e.target.value);
-                            setSettingsDirty(true);
-                          }}
-                          placeholder="15.5007"
-                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-mono-num"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                          {lang === 'ar' ? 'خط الطول (Longitude)' : 'Longitude'}
-                        </label>
-                        <input
-                          type="number"
-                          step="any"
-                          dir="ltr"
-                          value={sLng}
-                          onChange={(e) => {
-                            setSLng(e.target.value);
-                            setSettingsDirty(true);
-                          }}
-                          placeholder="32.5599"
-                          className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-mono-num"
-                        />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleDetectGps}
+                          className="h-7 px-2.5 rounded-lg bg-white border border-teal-200 text-[#0F6B5D] hover:bg-teal-50 text-[11px] font-semibold"
+                        >
+                          {lang === 'ar' ? 'موقعي الحالي' : 'Use GPS'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setManualCoordsOpen((v) => !v)}
+                          className="h-7 px-2.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 text-[11px] font-semibold"
+                        >
+                          {manualCoordsOpen
+                            ? lang === 'ar'
+                              ? 'إخفاء الإحداثيات'
+                              : 'Hide Lat/Lng'
+                            : lang === 'ar'
+                              ? 'إدخال يدوي'
+                              : 'Manual Lat/Lng'}
+                        </button>
                       </div>
                     </div>
+
+                    <Suspense
+                      fallback={
+                        <div className="h-56 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-xs text-slate-500">
+                          {lang === 'ar' ? 'جاري تحميل الخريطة...' : 'Loading map...'}
+                        </div>
+                      }
+                    >
+                      <RealStoreMapPicker
+                        lat={Number(sLat) || 15.6093}
+                        lng={Number(sLng) || 32.5316}
+                        lang={lang}
+                        cityHintEn={CITIES.find((c) => c.id === sCity)?.name.en || 'Khartoum'}
+                        onChange={(pt) => {
+                          setSLat(pt.lat.toFixed(6));
+                          setSLng(pt.lng.toFixed(6));
+                          setSettingsDirty(true);
+                        }}
+                      />
+                    </Suspense>
+
+                    {manualCoordsOpen && (
+                      <div className="grid grid-cols-2 gap-2.5 pt-1">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            {lang === 'ar' ? 'خط العرض (Latitude)' : 'Latitude'}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            dir="ltr"
+                            value={sLat}
+                            onChange={(e) => {
+                              setSLat(e.target.value);
+                              setSettingsDirty(true);
+                            }}
+                            placeholder="15.5007"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-mono-num"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                            {lang === 'ar' ? 'خط الطول (Longitude)' : 'Longitude'}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            dir="ltr"
+                            value={sLng}
+                            onChange={(e) => {
+                              setSLng(e.target.value);
+                              setSettingsDirty(true);
+                            }}
+                            placeholder="32.5599"
+                            className="w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-mono-num"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Store-Wide Trade-In Toggle */}
@@ -2805,12 +3384,20 @@ export function MerchantPortal() {
               </p>
             </div>
 
-            <div className="flex items-center justify-center gap-2.5">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyStoreUrl}
+                className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <Copy className="w-4 h-4 text-[#0F6B5D]" />
+                {lang === 'ar' ? 'نسخ الرابط' : 'Copy Link'}
+              </button>
               {qrDataUrl && (
                 <a
                   href={qrDataUrl}
                   download={`store-${activeMerchantStore.id}-qr.png`}
-                  className="h-10 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-1.5"
+                  className="h-10 px-3.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold flex items-center gap-1.5"
                 >
                   <Download className="w-4 h-4" />
                   {lang === 'ar' ? 'تحميل PNG' : 'Download PNG'}
@@ -2819,7 +3406,7 @@ export function MerchantPortal() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="h-10 px-5 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold flex items-center gap-1.5"
+                className="h-10 px-4 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold flex items-center gap-1.5"
               >
                 <Printer className="w-4 h-4" />
                 {lang === 'ar' ? 'طباعة الملصق' : 'Print Poster'}
@@ -2883,6 +3470,68 @@ export function MerchantPortal() {
           defaultCity={activeMerchantStore.city}
           onClose={() => setAdRequestOpen(false)}
         />
+      )}
+
+      {/* Global Quick-Jump Command Palette (Ctrl+K) */}
+      <QuickCommandModal
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        lang={lang}
+        items={commandItems}
+        placeholder={{
+          ar: 'ابحث عن هاتف، قسم، أو إجراء (مثال: آيفون، سعر الصرف، QR)...',
+          en: 'Jump to phone, section, or tool (e.g. iPhone, USD rate, QR)...',
+        }}
+      />
+
+      {/* Mobile Bottom Quick-Navigation Bar for One-Hand Store Management */}
+      {session.authenticated && (
+        <nav
+          aria-label={lang === 'ar' ? 'التنقل السريع للمتجر' : 'Store quick navigation'}
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-2 py-1.5 grid grid-cols-5 gap-1"
+        >
+          {(
+            [
+              { id: 'dashboard', ar: 'الرئيسية', en: 'Home', icon: LayoutDashboard },
+              { id: 'inventory', ar: 'المخزون', en: 'Stock', icon: Package },
+              { id: 'create_listing', ar: 'إضافة', en: 'Add', icon: Plus, primary: true },
+              { id: 'inbox', ar: 'الرسائل', en: 'Inbox', icon: MessageSquare, badge: inboxUnread },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSection(tab.id)}
+                className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold transition-colors ${
+                  'primary' in tab && tab.primary
+                    ? 'bg-[#0F6B5D] text-white'
+                    : active
+                      ? 'text-[#0F6B5D] bg-teal-50'
+                      : 'text-slate-500'
+                }`}
+              >
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span className="truncate">{lang === 'ar' ? tab.ar : tab.en}</span>
+                {'badge' in tab && tab.badge > 0 && (
+                  <span className="absolute top-0.5 end-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold flex items-center justify-center">
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold text-slate-500"
+          >
+            <Menu className="w-4 h-4 mb-0.5" />
+            <span>{lang === 'ar' ? 'المزيد' : 'More'}</span>
+          </button>
+        </nav>
       )}
     </div>
   );

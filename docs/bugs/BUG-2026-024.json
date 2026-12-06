@@ -1,0 +1,19 @@
+{
+  "id": "BUG-2026-024",
+  "category": "logic",
+  "severity": "medium",
+  "status": "resolved",
+  "affected_files": [
+    "backend/core/operations/services.py",
+    "backend/core/operations/serializers.py",
+    "web/src/store/PrototypeContext.tsx",
+    "backend/core/tests/test_qa_dashboard_docs.py"
+  ],
+  "affected_endpoints": [
+    "GET /api/v1/stores/me/dashboard",
+    "GET /api/v1/admin/overview"
+  ],
+  "root_cause": "Merchant dashboard endpoint omitted daily_contacts and PrototypeContext hardcoded contacts to 0 in the 7-day chart; meanwhile Admin overview returned contact_leads while AdminPortal read contact_leads_7d, displaying 0 buyer contact leads.",
+  "fix_summary": "Added real daily_contacts from StoreDailyMetrics.contact_leads to /api/v1/stores/me/dashboard (and OpenAPI), wired daily_contacts into Merchant 7-day chart, and normalized contact_leads / active_listings in PrototypeContext adminOverview.",
+  "regression_test": "backend/core/tests/test_qa_dashboard_docs.py::DashboardAndVerificationDocsRegressionTests::test_merchant_dashboard_includes_daily_contacts"
+}

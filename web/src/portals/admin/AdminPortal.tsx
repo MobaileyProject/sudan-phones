@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
+  Download,
   ExternalLink,
   FileSearch,
   FileText,
@@ -22,6 +26,7 @@ import {
   ShieldCheck,
   Slash,
   Smartphone,
+  Sparkles,
   Store as StoreIcon,
   Trash2,
   UserCheck,
@@ -60,16 +65,23 @@ import {
   TableRowsSkeleton,
   VerificationStatusLabel,
 } from '../../components/DesignSystem';
+import { CommandItem, QuickCommandModal } from '../../components/QuickCommandModal';
+import {
+  formatAuditAction,
+  formatDocKind,
+  formatHumanTimestamp,
+} from '../../utils/adminFormatting';
 import { AdminSponsoredAdsPanel } from './AdminSponsoredAdsPanel';
 import { AdminCatalogPanel } from './AdminCatalogPanel';
 
-type AdminSection = 'overview' | 'verification' | 'moderation' | 'catalog' | 'ads' | 'roles' | 'audit';
+type AdminSection = 'overview' | 'verification' | 'stores' | 'moderation' | 'catalog' | 'ads' | 'roles' | 'audit';
 
 const ALL_PERMISSIONS: { id: AdminPermission; group: { ar: string; en: string }; label: { ar: string; en: string } }[] = [
   { id: 'review_stores', group: { ar: 'التوثيق', en: 'Verification' }, label: { ar: 'مراجعة طلبات المتاجر واتخاذ قرارات التوثيق', en: 'Review store applications & issue verification decisions' } },
   { id: 'view_private_evidence', group: { ar: 'التوثيق', en: 'Verification' }, label: { ar: 'الاطلاع على مستندات الهوية الخاصة للمتاجر (المؤسسون فقط)', en: 'Inspect private merchant identity evidence (Founders only)' } },
   { id: 'moderate_listings', group: { ar: 'الإشراف', en: 'Moderation' }, label: { ar: 'مراجعة الإعلانات المنشورة وتعليمها أو إزالتها', en: 'Post-publication listing moderation (clear/flag/remove)' } },
   { id: 'suspend_stores', group: { ar: 'الإشراف', en: 'Moderation' }, label: { ar: 'تعليق المتاجر وإخفاء إعلاناتها', en: 'Suspend verified stores and hide listings' } },
+  { id: 'view_metrics', group: { ar: 'التحليلات', en: 'Analytics' }, label: { ar: 'عرض مؤشرات الأداء وإحصائيات السوق الكلية', en: 'View platform-wide KPIs and operational metrics' } },
   { id: 'manage_roles', group: { ar: 'الحوكمة', en: 'Governance' }, label: { ar: 'إنشاء وتعديل الأدوار وإسناد الصلاحيات', en: 'Create/edit roles and assign admin permissions' } },
   { id: 'view_audit_logs', group: { ar: 'الحوكمة', en: 'Governance' }, label: { ar: 'استعراض سجل التدقيق غير القابل للتعديل', en: 'View immutable administrative audit logs' } },
   { id: 'approve_sensitive', group: { ar: 'الحوكمة', en: 'Governance' }, label: { ar: 'تقديم الموافقة الثانية للإجراءات الحساسة', en: 'Provide second approval on sensitive actions' } },
@@ -135,15 +147,27 @@ export function AdminPortal() {
   const [decisionModal, setDecisionModal] = useState<'approved' | 'changes_requested' | 'rejected' | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
 
-  // Listing Moderation
+  // Listing Moderation & Pagination + Reports Tab
+  const [modTab, setModTab] = useState<'reports' | 'listings'>('reports');
+  const [reportFilter, setReportFilter] = useState<'open' | 'all'>('open');
   const [modSearch, setModSearch] = useState('');
   const [modStatus, setModStatus] = useState<'all' | PublicationStatus>('all');
+  const [modPage, setModPage] = useState(1);
   const [modActionModal, setModActionModal] = useState<{
     listing: Listing;
     action: 'flag' | 'remove' | 'suspend_store';
   } | null>(null);
   const [modReason, setModReason] = useState('');
   const [suspendViaDual, setSuspendViaDual] = useState(true);
+
+  // All Stores Directory filters & direct suspend modal
+  const [dirSearch, setDirSearch] = useState('');
+  const [dirStatus, setDirStatus] = useState<'all' | VerificationStatus>('all');
+  const [dirCity, setDirCity] = useState<'all' | CityId>('all');
+  const [dirPage, setDirPage] = useState(1);
+  const [dirSuspendStore, setDirSuspendStore] = useState<Store | null>(null);
+  const [dirSuspendReason, setDirSuspendReason] = useState('');
+  const [commandOpen, setCommandOpen] = useState(false);
 
   // Roles & Permissions
   const [editingRole, setEditingRole] = useState<AdminRole | null>(null);
@@ -168,12 +192,105 @@ export function AdminPortal() {
   const flaggedListingsCount = adminOverview?.flagged_listings ?? listings.filter((l) => l.publicationStatus === 'flagged').length;
   const openCustomerReports = customerReports.filter((r) => r.status === 'open');
   const pendingDualCount = adminOverview?.pending_approvals ?? dualApprovals.filter((d) => d.status === 'awaiting_second_approval').length;
-  const contactLeads7d = adminOverview?.contact_leads_7d ?? 0;
+  const contactLeads7d =
+    adminOverview?.contact_leads_7d ??
+    (adminOverview as any)?.contact_leads ??
+    0;
   const activeSponsoredAdsCount =
     adminOverview?.active_sponsored_ads ?? sponsoredAds.filter((a) => a.status === 'active').length;
+  const pendingSponsoredAdsCount = sponsoredAds.filter(
+    (a) => a.status === 'paused' && a.paymentStatus !== 'paid'
+  ).length;
   const adRevenueSdg =
     adminOverview?.ad_revenue_sdg ??
     sponsoredAds.filter((a) => a.paymentStatus === 'paid').reduce((sum, a) => sum + a.paidAmountSdg, 0);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const listingCountByStore = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const l of listings) {
+      if (l.publicationStatus === 'published') {
+        map.set(l.storeId, (map.get(l.storeId) || 0) + 1);
+      }
+    }
+    return map;
+  }, [listings]);
+
+  const directoryStores = useMemo(() => {
+    const q = dirSearch.trim().toLowerCase();
+    return stores.filter((s) => {
+      if (dirStatus !== 'all' && s.verificationStatus !== dirStatus) return false;
+      if (dirCity !== 'all' && s.city !== dirCity) return false;
+      if (q) {
+        return (
+          s.name.ar.toLowerCase().includes(q) ||
+          s.name.en.toLowerCase().includes(q) ||
+          s.applicantName.ar.toLowerCase().includes(q) ||
+          s.phone.toLowerCase().includes(q) ||
+          s.whatsapp.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [stores, dirSearch, dirStatus, dirCity]);
+
+  const DIR_PAGE_SIZE = 15;
+  const dirTotalPages = Math.max(1, Math.ceil(directoryStores.length / DIR_PAGE_SIZE));
+  const pagedDirectoryStores = useMemo(
+    () => directoryStores.slice((dirPage - 1) * DIR_PAGE_SIZE, dirPage * DIR_PAGE_SIZE),
+    [directoryStores, dirPage]
+  );
+
+  useEffect(() => {
+    setDirPage(1);
+  }, [dirSearch, dirStatus, dirCity]);
+
+  const MOD_PAGE_SIZE = 20;
+  useEffect(() => {
+    setModPage(1);
+  }, [modSearch, modStatus]);
+
+  const visibleReports = useMemo(
+    () => (reportFilter === 'open' ? openCustomerReports : customerReports),
+    [reportFilter, openCustomerReports, customerReports]
+  );
+
+  const exportAuditCsv = () => {
+    const header = ['id', 'timestamp', 'actor', 'action', 'target', 'ip', 'details'];
+    const rows = filteredAudits.map((a) => [
+      a.id,
+      a.timestamp,
+      tText(a.actorName, lang),
+      a.action,
+      tText(a.targetName, lang),
+      a.ipAddress || '',
+      tText(a.details, lang).replace(/\n/g, ' '),
+    ]);
+    const csv = [header, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `mobiely-audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    pushToast('success', {
+      ar: `تم تصدير ${filteredAudits.length} سجل تدقيق إلى CSV.`,
+      en: `Exported ${filteredAudits.length} audit entries to CSV.`,
+    });
+  };
 
   // Filtered Verification Queue (A-02)
   const queueStores = useMemo(() => {
@@ -271,11 +388,20 @@ export function AdminPortal() {
     });
   }, [auditLogs, auditActorFilter, auditTargetFilter, auditSearch]);
 
+  const modTotalPages = Math.max(1, Math.ceil(modListings.length / MOD_PAGE_SIZE));
+  const pagedModListings = useMemo(
+    () => modListings.slice((modPage - 1) * MOD_PAGE_SIZE, modPage * MOD_PAGE_SIZE),
+    [modListings, modPage]
+  );
+
   const handleConfirmStoreDecision = () => {
     if (!selectedStore || !decisionModal) return;
     if ((decisionModal === 'changes_requested' || decisionModal === 'rejected') && !decisionNote.trim()) {
       return;
     }
+    const nextPending = queueStores.find(
+      (s) => s.id !== selectedStore.id && s.verificationStatus === 'submitted'
+    );
     reviewStoreApplication(selectedStore.id, decisionModal, {
       ar:
         decisionNote.trim() ||
@@ -290,6 +416,8 @@ export function AdminPortal() {
     });
     setDecisionModal(null);
     setDecisionNote('');
+    setChecklist({ id_clear: false, name_matches: false, storefront_real: false });
+    if (nextPending) setSelectedStoreId(nextPending.id);
   };
 
   const handleConfirmModAction = () => {
@@ -308,28 +436,186 @@ export function AdminPortal() {
     setModReason('');
   };
 
-  const navItems: {
-    id: AdminSection;
-    ar: string;
-    en: string;
-    icon: React.ComponentType<{ className?: string }>;
-    count?: number;
-  }[] = [
-    { id: 'overview', ar: 'نظرة عامة للمؤسس', en: 'Founder Overview', icon: LayoutGrid },
-    { id: 'verification', ar: 'توثيق المتاجر', en: 'Store Verification', icon: FileSearch, count: pendingApplicationsCount },
-    { id: 'moderation', ar: 'إشراف الإعلانات', en: 'Listing Moderation', icon: Flag, count: flaggedListingsCount + openCustomerReports.length },
-    { id: 'catalog', ar: 'كتالوج الهواتف', en: 'Phone Catalog', icon: Smartphone },
-    { id: 'ads', ar: 'الإعلانات المموّلة', en: 'Sponsored Ads', icon: Megaphone, count: activeSponsoredAdsCount },
-    { id: 'roles', ar: 'الأدوار والصلاحيات', en: 'Roles & Permissions', icon: Users },
-    { id: 'audit', ar: 'التدقيق والموافقة المزدوجة', en: 'Audit & Dual Approval', icon: Shield, count: pendingDualCount },
+  const navGroups: Array<{
+    labelAr: string;
+    labelEn: string;
+    items: {
+      id: AdminSection;
+      ar: string;
+      en: string;
+      icon: React.ComponentType<{ className?: string }>;
+      count?: number;
+      tone?: 'amber' | 'red' | 'blue';
+    }[];
+  }> = [
+    {
+      labelAr: 'مركز العمليات',
+      labelEn: 'Operations Center',
+      items: [
+        { id: 'overview', ar: 'نظرة عامة للمؤسس', en: 'Founder Overview', icon: LayoutGrid },
+        {
+          id: 'verification',
+          ar: 'توثيق المتاجر',
+          en: 'Store Verification',
+          icon: FileSearch,
+          count: pendingApplicationsCount,
+          tone: 'amber',
+        },
+        {
+          id: 'stores',
+          ar: 'دليل المتاجر',
+          en: 'Stores Directory',
+          icon: Building2,
+          count: totalStoresCount,
+          tone: 'blue',
+        },
+        {
+          id: 'moderation',
+          ar: 'الإشراف والبلاغات',
+          en: 'Moderation & Reports',
+          icon: Flag,
+          count: flaggedListingsCount + openCustomerReports.length,
+          tone: 'red',
+        },
+      ],
+    },
+    {
+      labelAr: 'السوق والإيرادات',
+      labelEn: 'Marketplace & Revenue',
+      items: [
+        { id: 'catalog', ar: 'كتالوج الهواتف', en: 'Phone Catalog', icon: Smartphone },
+        {
+          id: 'ads',
+          ar: 'الإعلانات المموّلة',
+          en: 'Sponsored Ads',
+          icon: Megaphone,
+          count: pendingSponsoredAdsCount > 0 ? pendingSponsoredAdsCount : activeSponsoredAdsCount,
+          tone: pendingSponsoredAdsCount > 0 ? 'amber' : 'blue',
+        },
+      ],
+    },
+    {
+      labelAr: 'الحوكمة والأمان',
+      labelEn: 'Governance & Security',
+      items: [
+        { id: 'roles', ar: 'الأدوار والصلاحيات', en: 'Roles & Permissions', icon: Users },
+        {
+          id: 'audit',
+          ar: 'التدقيق والموافقة المزدوجة',
+          en: 'Audit & Dual Approval',
+          icon: Shield,
+          count: pendingDualCount,
+          tone: 'amber',
+        },
+      ],
+    },
   ];
+
+  const adminCommandItems = useMemo<CommandItem[]>(() => {
+    const items: CommandItem[] = [
+      {
+        id: 'sec-overview',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'نظرة عامة للمؤسس', en: 'Founder Overview' },
+        keywords: 'overview dashboard kpi stats نظرة عامة مؤشرات',
+        icon: <LayoutGrid className="w-4 h-4" />,
+        onSelect: () => setSection('overview'),
+      },
+      {
+        id: 'sec-verification',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'توثيق المتاجر وفحص المستندات', en: 'Store Verification Queue' },
+        badge: pendingApplicationsCount > 0 ? String(pendingApplicationsCount) : undefined,
+        keywords: 'verification pending store docs توثيق متاجر طلبات',
+        icon: <FileSearch className="w-4 h-4" />,
+        onSelect: () => {
+          setQStatus(pendingApplicationsCount > 0 ? 'submitted' : 'all');
+          setSection('verification');
+        },
+      },
+      {
+        id: 'sec-stores',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'دليل جميع المتاجر وإدارتها', en: 'All Stores Directory & Management' },
+        badge: String(totalStoresCount),
+        keywords: 'stores directory list suspend متاجر دليل تعليق',
+        icon: <Building2 className="w-4 h-4" />,
+        onSelect: () => setSection('stores'),
+      },
+      {
+        id: 'sec-reports',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'بلاغات العملاء المفتوحة', en: 'Open Customer Reports' },
+        badge: openCustomerReports.length > 0 ? String(openCustomerReports.length) : undefined,
+        keywords: 'reports moderation flag remove بلاغات اشراف مخالفات',
+        icon: <Flag className="w-4 h-4" />,
+        onSelect: () => {
+          setModTab('reports');
+          setSection('moderation');
+        },
+      },
+      {
+        id: 'sec-catalog',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'إدارة كتالوج الهواتف والماركات', en: 'Phone Catalog Manager' },
+        keywords: 'catalog brand model specs كتالوج ماركات موديلات',
+        icon: <Smartphone className="w-4 h-4" />,
+        onSelect: () => setSection('catalog'),
+      },
+      {
+        id: 'sec-ads',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'الإعلانات المموّلة عند فتح التطبيق', en: 'Sponsored App-Open Ads' },
+        badge: String(activeSponsoredAdsCount),
+        keywords: 'ads sponsored revenue ctr اعلانات ممولة ايرادات',
+        icon: <Megaphone className="w-4 h-4" />,
+        onSelect: () => setSection('ads'),
+      },
+      {
+        id: 'sec-roles',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'الأدوار والصلاحيات الإدارية', en: 'Admin Roles & Permissions' },
+        keywords: 'roles permissions moderator founder ادوار صلاحيات مشرف',
+        icon: <Users className="w-4 h-4" />,
+        onSelect: () => setSection('roles'),
+      },
+      {
+        id: 'sec-audit',
+        group: { ar: 'الأقسام', en: 'Sections' },
+        title: { ar: 'سجل التدقيق والموافقة المزدوجة', en: 'Audit Logs & Dual Approval' },
+        keywords: 'audit log dual approval history تدقيق موافقة مزدوجة',
+        icon: <Shield className="w-4 h-4" />,
+        onSelect: () => setSection('audit'),
+      },
+    ];
+
+    for (const st of stores.slice(0, 40)) {
+      items.push({
+        id: `store-${st.id}`,
+        group: { ar: 'المتاجر (انتقال وفحص)', en: 'Stores (Inspect)' },
+        title: { ar: st.name.ar, en: st.name.en },
+        subtitle: {
+          ar: `${formatCity(st.city, 'ar')} · ${formatVerificationStatus(st.verificationStatus, 'ar')}`,
+          en: `${formatCity(st.city, 'en')} · ${formatVerificationStatus(st.verificationStatus, 'en')}`,
+        },
+        keywords: `${st.name.ar} ${st.name.en} ${st.phone} ${st.city}`,
+        icon: <StoreIcon className="w-3.5 h-3.5" />,
+        onSelect: () => {
+          setSelectedStoreId(st.id);
+          setQStatus('all');
+          setSection('verification');
+        },
+      });
+    }
+    return items;
+  }, [stores, pendingApplicationsCount, totalStoresCount, openCustomerReports.length, activeSponsoredAdsCount]);
 
   // Distinct Dark Slate-Indigo Administrative Sidebar (visually separated from Merchant portal)
   const SidebarContent = (
     <div className="flex flex-col h-full bg-[#0F172A] text-slate-200">
       <div className="p-4 border-b border-slate-800 space-y-2">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
             <Shield className="w-5 h-5" />
           </div>
           <div className="min-w-0">
@@ -343,40 +629,54 @@ export function AdminPortal() {
         </div>
       </div>
 
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto thin-scroll">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = section === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setSection(item.id);
-                setMobileNavOpen(false);
-              }}
-              className={`w-full h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
+      <nav className="flex-1 p-3 space-y-4 overflow-y-auto thin-scroll">
+        {navGroups.map((group) => (
+          <div key={group.labelEn} className="space-y-1">
+            <p className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              {lang === 'ar' ? group.labelAr : group.labelEn}
+            </p>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              const badgeTone =
                 active
-                  ? 'bg-blue-600 text-white'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 truncate">
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{lang === 'ar' ? item.ar : item.en}</span>
-              </span>
-              {item.count !== undefined && item.count > 0 && (
-                <span
-                  className={`text-[11px] font-mono-num px-1.5 py-0.5 rounded ${
-                    active ? 'bg-white/20 text-white' : 'bg-slate-800 text-blue-300'
+                  ? 'bg-white/20 text-white'
+                  : item.tone === 'red'
+                    ? 'bg-rose-500/20 text-rose-300'
+                    : item.tone === 'amber'
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'bg-slate-800 text-blue-300';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id === 'verification' && pendingApplicationsCount > 0 && qStatus === 'all') {
+                      setQStatus('submitted');
+                    }
+                    setSection(item.id);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`w-full h-10 px-3 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold transition-colors ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                   }`}
                 >
-                  {item.count}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                  <span className="flex items-center gap-2.5 truncate">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{lang === 'ar' ? item.ar : item.en}</span>
+                  </span>
+                  {item.count !== undefined && item.count > 0 && (
+                    <span className={`text-[11px] font-mono-num px-1.5 py-0.5 rounded font-bold ${badgeTone}`}>
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
       {/* Authenticated Admin Identity Footer */}
@@ -601,6 +901,17 @@ export function AdminPortal() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setCommandOpen(true)}
+              className="hidden md:inline-flex h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-800 text-xs items-center gap-2 transition-colors"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>{lang === 'ar' ? 'بحث وانتقال سريع...' : 'Quick jump...'}</span>
+              <kbd dir="ltr" className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-mono-num text-slate-500">
+                Ctrl+K
+              </kbd>
+            </button>
+            <button
+              type="button"
               onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
               className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
@@ -622,55 +933,136 @@ export function AdminPortal() {
           {/* FOUNDER OVERVIEW */}
           {section === 'overview' && (
             <div className="space-y-6">
+              {/* Urgent Action Triage Banner */}
+              {(pendingApplicationsCount > 0 || openCustomerReports.length > 0 || flaggedListingsCount > 0 || pendingDualCount > 0) && (
+                <div className="bg-gradient-to-l from-blue-50 via-white to-white border border-blue-200/80 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                    <Sparkles className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>{lang === 'ar' ? 'طابور المهام الفورية للإدارة:' : 'Immediate operations triage:'}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {pendingApplicationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQStatus('submitted');
+                          setSection('verification');
+                        }}
+                        className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <FileSearch className="w-3.5 h-3.5" />
+                        {lang === 'ar'
+                          ? `${pendingApplicationsCount} متجر بانتظار التوثيق`
+                          : `${pendingApplicationsCount} pending store(s)`}
+                      </button>
+                    )}
+                    {openCustomerReports.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModTab('reports');
+                          setReportFilter('open');
+                          setSection('moderation');
+                        }}
+                        className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                        {lang === 'ar'
+                          ? `${openCustomerReports.length} بلاغ عميل مفتوح`
+                          : `${openCustomerReports.length} open report(s)`}
+                      </button>
+                    )}
+                    {pendingDualCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSection('audit')}
+                        className="h-8 px-3 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Shield className="w-3.5 h-3.5" />
+                        {lang === 'ar'
+                          ? `${pendingDualCount} موافقة مزدوجة معلّقة`
+                          : `${pendingDualCount} dual approval(s)`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   {lang === 'ar' ? 'نظرة عامة على المنصة' : 'Platform-Wide Founder Overview'}
                 </h2>
                 <p className="text-xs text-slate-500">
                   {lang === 'ar'
-                    ? 'مؤشرات السوق الكلية الحية من قاعدة البيانات عبر جميع ولايات السودان.'
-                    : 'Live platform-wide operations metrics from the database across Sudan.'}
+                    ? 'مؤشرات السوق الكلية الحية من قاعدة البيانات عبر جميع ولايات السودان — اضغط على أي بطاقة للانتقال مباشرة.'
+                    : 'Live platform-wide operations metrics across Sudan — click any card or state to drill in.'}
                 </p>
               </div>
 
-              {/* Platform-Wide KPIs */}
+              {/* Clickable Platform-Wide KPIs */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirStatus('verified');
+                    setDirCity('all');
+                    setSection('stores');
+                  }}
+                  className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                >
                   <p className="text-xs text-slate-500">{lang === 'ar' ? 'المتاجر الموثّقة' : 'Verified Stores'}</p>
                   <p className="text-2xl font-bold text-slate-900 font-mono-num">{verifiedStoresCount}</p>
                   <p className="text-[11px] text-slate-500">
                     {lang === 'ar' ? `من إجمالي ${totalStoresCount} متاجر مسجلة` : `out of ${totalStoresCount} total accounts`}
                   </p>
-                </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQStatus('submitted');
+                    setSection('verification');
+                  }}
+                  className="bg-white border border-slate-200 hover:border-amber-400 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                >
                   <p className="text-xs text-slate-500">
                     {lang === 'ar' ? 'طلبات توثيق بانتظار المراجعة' : 'Pending Store Applications'}
                   </p>
                   <p className="text-2xl font-bold text-amber-700 font-mono-num">{pendingApplicationsCount}</p>
-                  <button
-                    type="button"
-                    onClick={() => setSection('verification')}
-                    className="text-[11px] font-semibold text-blue-700 hover:underline"
-                  >
+                  <span className="text-[11px] font-semibold text-blue-700">
                     {lang === 'ar' ? 'فتح قائمة المراجعة ←' : 'Open review queue →'}
-                  </button>
-                </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModTab('listings');
+                    setModStatus('published');
+                    setSection('moderation');
+                  }}
+                  className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                >
                   <p className="text-xs text-slate-500">{lang === 'ar' ? 'الإعلانات المنشورة حالياً' : 'Live Public Listings'}</p>
                   <p className="text-2xl font-bold text-slate-900 font-mono-num">{liveListingsCount}</p>
                   <p className="text-[11px] text-slate-500">
                     {lang === 'ar' ? `${flaggedListingsCount} مُعلّم للمراجعة اللاحقة` : `${flaggedListingsCount} flagged post-publication`}
                   </p>
-                </div>
-                <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModTab('reports');
+                    setSection('moderation');
+                  }}
+                  className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl p-4 space-y-1 text-start transition-colors"
+                >
                   <p className="text-xs text-slate-500">
-                    {lang === 'ar' ? 'نقرات التواصل (آخر 7 أيام)' : 'Buyer Contact Leads (7d)'}
+                    {lang === 'ar' ? 'نقرات التواصل (إجمالي السوق)' : 'Total Buyer Contact Leads'}
                   </p>
-                  <p className="text-2xl font-bold text-blue-700 font-mono-num">{contactLeads7d}</p>
+                  <p className="text-2xl font-bold text-blue-700 font-mono-num">{contactLeads7d.toLocaleString('en-US')}</p>
                   <p className="text-[11px] text-slate-500">
                     {lang === 'ar' ? `${openCustomerReports.length} بلاغ عميل مفتوح` : `${openCustomerReports.length} open customer reports`}
                   </p>
-                </div>
+                </button>
               </div>
 
               {/* Regional Distribution + Actionable Workload Shortcuts */}
@@ -678,14 +1070,14 @@ export function AdminPortal() {
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold text-slate-900">
-                      {lang === 'ar' ? 'توزيع المتاجر والإعلانات حسب الولاية' : 'Live Store & Listing Distribution by State'}
+                      {lang === 'ar' ? 'توزيع المتاجر والإعلانات حسب الولاية (اضغط للفرز)' : 'Live Distribution by State (Click to Filter)'}
                     </h3>
                     <span className="text-[11px] font-mono-num text-emerald-700 font-semibold">
                       {lang === 'ar' ? 'بيانات حية' : 'Live DB'}
                     </span>
                   </div>
 
-                  {/* Active States Distribution */}
+                  {/* Clickable Active States Distribution */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                     {CITIES.filter(
                       (c) =>
@@ -700,12 +1092,21 @@ export function AdminPortal() {
                         return st?.city === c.id && l.publicationStatus === 'published';
                       }).length;
                       return (
-                        <div key={c.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setDirCity(c.id);
+                            setDirStatus('all');
+                            setSection('stores');
+                          }}
+                          className="p-3 rounded-xl bg-slate-50 hover:bg-blue-50/70 border border-slate-200/70 hover:border-blue-300 text-start transition-colors"
+                        >
                           <p className="font-bold text-slate-900 truncate">{tText(c.name, lang)}</p>
                           <p className="text-[11px] text-slate-600 mt-0.5 font-mono-num">
                             {stCount} {lang === 'ar' ? 'متاجر' : 'stores'} · {lsCount} {lang === 'ar' ? 'إعلان' : 'live'}
                           </p>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -719,7 +1120,10 @@ export function AdminPortal() {
 
                   <button
                     type="button"
-                    onClick={() => setSection('verification')}
+                    onClick={() => {
+                      setQStatus('submitted');
+                      setSection('verification');
+                    }}
                     className="w-full p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 text-start flex items-center justify-between gap-3 transition-colors"
                   >
                     <div>
@@ -737,12 +1141,15 @@ export function AdminPortal() {
 
                   <button
                     type="button"
-                    onClick={() => setSection('moderation')}
+                    onClick={() => {
+                      setModTab('reports');
+                      setSection('moderation');
+                    }}
                     className="w-full p-3.5 rounded-xl border border-slate-200 hover:border-blue-400 text-start flex items-center justify-between gap-3 transition-colors"
                   >
                     <div>
                       <p className="text-xs font-bold text-slate-900">
-                        {lang === 'ar' ? 'إشراف الإعلانات المنشورة' : 'Post-Publication Moderation'}
+                        {lang === 'ar' ? 'الإشراف وبلاغات العملاء' : 'Moderation & Customer Reports'}
                       </p>
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         {lang === 'ar' ? `${flaggedListingsCount} إعلان مُعلّم · ${openCustomerReports.length} بلاغ` : `${flaggedListingsCount} flagged · ${openCustomerReports.length} reports`}
@@ -792,6 +1199,219 @@ export function AdminPortal() {
                   </button>
                 </div>
               </div>
+
+              {/* Recent Platform Activity Feed */}
+              {auditLogs.length > 0 && (
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {lang === 'ar' ? 'أحدث الأنشطة على المنصة' : 'Recent Platform Activity'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setSection('audit')}
+                      className="text-xs font-semibold text-blue-700 hover:underline"
+                    >
+                      {lang === 'ar' ? 'عرض السجل الكامل ←' : 'View full audit log →'}
+                    </button>
+                  </div>
+                  <div className="divide-y divide-slate-100">
+                    {auditLogs.slice(0, 5).map((log) => {
+                      const act = formatAuditAction(log.action, lang);
+                      return (
+                        <div key={log.id} className="px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${act.badgeClass}`}>
+                              {act.label}
+                            </span>
+                            <span className="font-bold text-slate-900">{tText(log.actorName, lang)}</span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-slate-600 truncate">{tText(log.targetName, lang)}</span>
+                          </div>
+                          <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                            {formatHumanTimestamp(log.timestamp, lang)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* NEW: ALL STORES DIRECTORY & QUICK MANAGEMENT */}
+          {section === 'stores' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    {lang === 'ar' ? 'دليل جميع المتاجر وإدارتها' : 'All Stores Directory & Quick Control'}
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    {lang === 'ar'
+                      ? `استعرض وابحث في جميع المتاجر المسجلة (${stores.length} متجر) وافحص التوثيق أو أدر حالة المتجر بنقرة واحدة.`
+                      : `Browse and manage all ${stores.length} registered stores across Sudan, inspect docs, or suspend stores directly.`}
+                  </p>
+                </div>
+              </div>
+
+              {/* 1-Click Status Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: 'all', ar: 'الكل', en: 'All', count: stores.length },
+                    { id: 'verified', ar: 'موثّق', en: 'Verified', count: stores.filter((s) => s.verificationStatus === 'verified').length },
+                    { id: 'submitted', ar: 'قيد المراجعة', en: 'Pending', count: stores.filter((s) => s.verificationStatus === 'submitted').length },
+                    { id: 'changes_requested', ar: 'طلب تعديل', en: 'Changes Req', count: stores.filter((s) => s.verificationStatus === 'changes_requested').length },
+                    { id: 'suspended', ar: 'معلّق', en: 'Suspended', count: stores.filter((s) => s.verificationStatus === 'suspended').length },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setDirStatus(pill.id)}
+                    className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      dirStatus === pill.id
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <span>{lang === 'ar' ? pill.ar : pill.en}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-num ${
+                        dirStatus === pill.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {pill.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="relative sm:col-span-2">
+                  <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={dirSearch}
+                    onChange={(e) => setDirSearch(e.target.value)}
+                    placeholder={lang === 'ar' ? 'ابحث باسم المتجر، المالك، أو رقم الهاتف...' : 'Search store name, owner, or phone...'}
+                    className="w-full h-9 ps-9 pe-3 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <select
+                  value={dirCity}
+                  onChange={(e) => setDirCity(e.target.value as 'all' | CityId)}
+                  className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium"
+                >
+                  <option value="all">{lang === 'ar' ? 'جميع ولايات السودان' : 'All Sudan States'}</option>
+                  {CITIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {tText(c.name, lang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                {pagedDirectoryStores.length === 0 ? (
+                  <div className="p-10 text-center text-xs text-slate-500">
+                    {lang === 'ar' ? 'لا توجد متاجر مطابقة للبحث الحالي.' : 'No stores match the current filters.'}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-start border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500">
+                          <th className="py-3 px-4 text-start">{lang === 'ar' ? 'المتجر والعنوان' : 'Store & Address'}</th>
+                          <th className="py-3 px-3 text-start">{lang === 'ar' ? 'الولاية' : 'State'}</th>
+                          <th className="py-3 px-3 text-start">{lang === 'ar' ? 'الهاتف' : 'Phone'}</th>
+                          <th className="py-3 px-3 text-center">{lang === 'ar' ? 'الإعلانات النشطة' : 'Live Listings'}</th>
+                          <th className="py-3 px-3 text-start">{lang === 'ar' ? 'الحالة' : 'Status'}</th>
+                          <th className="py-3 px-4 text-end">{lang === 'ar' ? 'إجراءات' : 'Actions'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {pagedDirectoryStores.map((st) => {
+                          const liveCount = listingCountByStore.get(st.id) || 0;
+                          return (
+                            <tr key={st.id} className="hover:bg-slate-50/70">
+                              <td className="py-3 px-4">
+                                <p className="font-bold text-slate-900">{tText(st.name, lang)}</p>
+                                <p className="text-[11px] text-slate-500 truncate max-w-xs">{tText(st.address, lang)}</p>
+                              </td>
+                              <td className="py-3 px-3 text-slate-700 whitespace-nowrap">{formatCity(st.city, lang)}</td>
+                              <td className="py-3 px-3 whitespace-nowrap">
+                                <LtrValue className="text-slate-600">{st.phone || st.whatsapp || '—'}</LtrValue>
+                              </td>
+                              <td className="py-3 px-3 text-center font-mono-num font-bold text-slate-900">{liveCount}</td>
+                              <td className="py-3 px-3 whitespace-nowrap">
+                                <VerificationStatusLabel status={st.verificationStatus} lang={lang} />
+                              </td>
+                              <td className="py-3 px-4 text-end whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedStoreId(st.id);
+                                      setQStatus('all');
+                                      setSection('verification');
+                                    }}
+                                    className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:border-blue-400 text-slate-700 font-semibold"
+                                  >
+                                    {lang === 'ar' ? 'مراجعة التوثيق' : 'Inspect'}
+                                  </button>
+                                  {hasAdminPermission('suspend_stores') && st.verificationStatus === 'verified' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDirSuspendStore(st);
+                                        setDirSuspendReason('');
+                                      }}
+                                      className="h-8 px-2.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-800 font-semibold"
+                                    >
+                                      {lang === 'ar' ? 'تعليق' : 'Suspend'}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {dirTotalPages > 1 && (
+                  <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+                    <span className="font-mono-num">
+                      {lang === 'ar'
+                        ? `صفحة ${dirPage} من ${dirTotalPages} (${directoryStores.length} متجر)`
+                        : `Page ${dirPage} of ${dirTotalPages} (${directoryStores.length} stores)`}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={dirPage <= 1}
+                        onClick={() => setDirPage((p) => Math.max(1, p - 1))}
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        {lang === 'ar' ? 'السابق' : 'Prev'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={dirPage >= dirTotalPages}
+                        onClick={() => setDirPage((p) => Math.min(dirTotalPages, p + 1))}
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        {lang === 'ar' ? 'التالي' : 'Next'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -814,9 +1434,42 @@ export function AdminPortal() {
                   </div>
                 </div>
 
+                {/* 1-Click Status Filter Pills */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      { id: 'submitted', ar: 'قيد المراجعة', en: 'Pending', count: stores.filter((s) => s.verificationStatus === 'submitted').length },
+                      { id: 'changes_requested', ar: 'طلب تعديل', en: 'Changes Req', count: stores.filter((s) => s.verificationStatus === 'changes_requested').length },
+                      { id: 'verified', ar: 'موثّق', en: 'Verified', count: stores.filter((s) => s.verificationStatus === 'verified').length },
+                      { id: 'suspended', ar: 'معلّق', en: 'Suspended', count: stores.filter((s) => s.verificationStatus === 'suspended').length },
+                      { id: 'all', ar: 'الكل', en: 'All', count: stores.length },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setQStatus(pill.id)}
+                      className={`h-8 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                        qStatus === pill.id
+                          ? 'bg-blue-700 text-white border-blue-700'
+                          : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      <span>{lang === 'ar' ? pill.ar : pill.en}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono-num ${
+                          qStatus === pill.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {pill.count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+
                 {/* Filters */}
                 <div className="bg-white border border-slate-200 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="relative">
+                  <div className="relative sm:col-span-2">
                     <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
@@ -826,18 +1479,6 @@ export function AdminPortal() {
                       className="w-full h-9 ps-9 pe-3 rounded-xl border border-slate-200 text-xs"
                     />
                   </div>
-                  <select
-                    value={qStatus}
-                    onChange={(e) => setQStatus(e.target.value as 'all' | VerificationStatus)}
-                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium"
-                  >
-                    <option value="all">{lang === 'ar' ? 'كل الحالات' : 'All Statuses'}</option>
-                    <option value="submitted">{formatVerificationStatus('submitted', lang)}</option>
-                    <option value="changes_requested">{formatVerificationStatus('changes_requested', lang)}</option>
-                    <option value="verified">{formatVerificationStatus('verified', lang)}</option>
-                    <option value="suspended">{formatVerificationStatus('suspended', lang)}</option>
-                    <option value="rejected">{formatVerificationStatus('rejected', lang)}</option>
-                  </select>
                   <select
                     value={qCity}
                     onChange={(e) => setQCity(e.target.value as 'all' | CityId)}
@@ -892,8 +1533,8 @@ export function AdminPortal() {
                                 {formatCity(st.city, lang)} · {tText(st.applicantName, lang)}
                               </p>
                               {st.submittedAt && (
-                                <p className="text-[10px] text-slate-400 font-mono-num">
-                                  {st.submittedAt}
+                                <p className="text-[10px] text-slate-400 tabular-nums">
+                                  {formatHumanTimestamp(st.submittedAt, lang)}
                                 </p>
                               )}
                             </button>
@@ -970,7 +1611,7 @@ export function AdminPortal() {
                                     className="relative group cursor-zoom-in"
                                     onClick={() =>
                                       setZoomDoc({
-                                        title: doc.kind,
+                                        title: formatDocKind(doc.kind, lang),
                                         url: doc.url,
                                         fileName: doc.fileName,
                                         isPdf,
@@ -980,7 +1621,9 @@ export function AdminPortal() {
                                     {isPdf ? (
                                       <div className="aspect-[4/3] bg-slate-100 flex flex-col items-center justify-center gap-2 text-slate-700">
                                         <FileText className="w-8 h-8 text-red-600" />
-                                        <span className="text-[11px] font-bold">PDF Document</span>
+                                        <span className="text-[11px] font-bold">
+                                          {lang === 'ar' ? 'مستند PDF — اضغط للمعاينة' : 'PDF Document — Click to View'}
+                                        </span>
                                       </div>
                                     ) : (
                                       <SafeImage src={doc.url} alt={doc.fileName} aspectClass="aspect-[4/3]" />
@@ -994,7 +1637,9 @@ export function AdminPortal() {
                                   </div>
                                   <div className="p-2.5 flex items-center justify-between gap-2">
                                     <div className="min-w-0">
-                                      <p className="text-[11px] font-bold text-slate-900 truncate">{doc.kind}</p>
+                                      <p className="text-[11px] font-bold text-slate-900 truncate">
+                                        {formatDocKind(doc.kind, lang)}
+                                      </p>
                                       <p dir="ltr" className="text-[10px] font-mono-num text-slate-500 truncate">
                                         {doc.fileName}
                                       </p>
@@ -1022,9 +1667,32 @@ export function AdminPortal() {
 
                       {/* Reviewer Evidence Checklist */}
                       <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                        <p className="font-bold text-slate-900">
-                          {lang === 'ar' ? 'قائمة التحقق للمراجع' : 'Reviewer Evidence Checklist'}
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-bold text-slate-900">
+                            {lang === 'ar' ? 'قائمة التحقق للمراجع' : 'Reviewer Evidence Checklist'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allChecked =
+                                checklist.id_clear && checklist.name_matches && checklist.storefront_real;
+                              setChecklist({
+                                id_clear: !allChecked,
+                                name_matches: !allChecked,
+                                storefront_real: !allChecked,
+                              });
+                            }}
+                            className="text-[11px] font-semibold text-blue-700 hover:underline"
+                          >
+                            {checklist.id_clear && checklist.name_matches && checklist.storefront_real
+                              ? lang === 'ar'
+                                ? 'إلغاء تحديد الكل'
+                                : 'Uncheck all'
+                              : lang === 'ar'
+                                ? 'تحديد الكل'
+                                : 'Check all'}
+                          </button>
+                        </div>
                         {(
                           [
                             { id: 'id_clear', ar: 'البطاقة القومية واضحة وسارية المفعول (الوجهين)', en: 'National ID (front & back) is legible and valid' },
@@ -1111,77 +1779,153 @@ export function AdminPortal() {
             )
           )}
 
-          {/* A-05: FOUNDER LISTING MODERATION (POST-PUBLICATION OVERSIGHT) */}
+          {/* FOUNDER LISTING MODERATION & CUSTOMER REPORTS */}
           {section === 'moderation' && (
             !hasAdminPermission('moderate_listings') ? (
               renderRestrictedNotice({ ar: 'الإشراف على الإعلانات المنشورة', en: 'Moderate live listings' })
             ) : (
               <div className="space-y-5">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    {lang === 'ar' ? 'إشراف الإعلانات اللاحق للنشر (A-05)' : 'Post-Publication Listing Moderation (A-05)'}
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {lang === 'ar'
-                      ? 'إعلانات المتاجر الموثقة تُنشر تلقائياً بعد الفحص الآلي؛ هذه القائمة مخصصة للإشراف اللاحق والتعامل مع المخالفات وبلاغات العملاء.'
-                      : 'Verified store listings publish automatically after automated checks; this queue provides post-publication oversight and customer report review.'}
-                  </p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      {lang === 'ar' ? 'الإشراف على الإعلانات وبلاغات العملاء' : 'Listing Moderation & Customer Reports'}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {lang === 'ar'
+                        ? 'راجع بلاغات المشترين أولاً أو تصفح الإعلانات المنشورة مع تقسيم الصفحات لتعليم المخالفات أو إزالتها بسرعة.'
+                        : 'Triage buyer reports first or browse paginated live listings to clear, flag, or remove violations.'}
+                    </p>
+                  </div>
+                  <div className="inline-flex p-1 rounded-xl bg-slate-200/70 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setModTab('reports')}
+                      className={`h-8 px-3.5 rounded-lg inline-flex items-center gap-1.5 transition-colors ${
+                        modTab === 'reports' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                      }`}
+                    >
+                      <Flag className="w-3.5 h-3.5 text-rose-600" />
+                      <span>{lang === 'ar' ? 'بلاغات العملاء' : 'Customer Reports'}</span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-mono-num">
+                        {openCustomerReports.length}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModTab('listings')}
+                      className={`h-8 px-3.5 rounded-lg inline-flex items-center gap-1.5 transition-colors ${
+                        modTab === 'listings' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{lang === 'ar' ? 'جميع الإعلانات' : 'All Listings'}</span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-mono-num">
+                        {modListings.length}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Incoming Customer Reports Panel */}
-                {customerReports.length > 0 && (
-                  <div className="bg-white border border-red-200 rounded-2xl p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                {/* TAB 1: CUSTOMER REPORTS */}
+                {modTab === 'reports' && (
+                  <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <Flag className="w-4 h-4 text-red-600 shrink-0" />
+                        <Flag className="w-4 h-4 text-rose-600 shrink-0" />
                         <h3 className="text-sm font-bold text-slate-900">
                           {lang === 'ar'
                             ? `بلاغات العملاء (${openCustomerReports.length} مفتوح)`
                             : `Customer Reports (${openCustomerReports.length} open)`}
                         </h3>
                       </div>
-                      <span className="text-[11px] font-mono-num text-slate-500">
-                        {customerReports.length}{' '}
-                        {lang === 'ar' ? 'إجمالي' : 'total'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setReportFilter('open')}
+                          className={`h-8 px-3 rounded-lg text-xs font-semibold border ${
+                            reportFilter === 'open'
+                              ? 'bg-rose-600 text-white border-rose-600'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {lang === 'ar' ? `المفتوحة (${openCustomerReports.length})` : `Open (${openCustomerReports.length})`}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReportFilter('all')}
+                          className={`h-8 px-3 rounded-lg text-xs font-semibold border ${
+                            reportFilter === 'all'
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {lang === 'ar' ? `الكل (${customerReports.length})` : `All (${customerReports.length})`}
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="space-y-2.5">
-                      {customerReports.map((rep) => {
-                        const targetListing =
-                          rep.targetType === 'listing'
-                            ? listings.find((l) => l.id === rep.targetId)
-                            : undefined;
-                        return (
-                          <div
-                            key={rep.id}
-                            className={`rounded-xl border p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-                              rep.status === 'open'
-                                ? 'bg-red-50/50 border-red-200'
-                                : 'bg-slate-50 border-slate-200 opacity-75'
-                            }`}
-                          >
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className="font-bold text-slate-900">
-                                  {tText(rep.targetTitle, lang)}
-                                </span>
-                                <span className="text-slate-400">·</span>
-                                <span className="font-semibold text-red-700">
-                                  {rep.targetType === 'listing'
-                                    ? lang === 'ar'
-                                      ? 'بلاغ إعلان'
-                                      : 'Listing Report'
-                                    : lang === 'ar'
-                                      ? 'بلاغ متجر'
-                                      : 'Store Report'}
-                                </span>
-                                <span className="text-slate-400">·</span>
-                                <span className="text-slate-500 font-mono-num">{rep.createdAt}</span>
-                                {rep.status !== 'open' && (
-                                  <>
-                                    <span className="text-slate-400">·</span>
-                                    <span className="font-semibold text-emerald-700">
+                    {visibleReports.length === 0 ? (
+                      <div className="py-10 text-center space-y-2">
+                        <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+                        <p className="text-sm font-bold text-slate-900">
+                          {lang === 'ar' ? 'لا توجد بلاغات مفتوحة حالياً' : 'No open customer reports'}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {lang === 'ar'
+                            ? 'تمت معالجة جميع البلاغات الواردة من المشترين.'
+                            : 'All incoming buyer reports have been reviewed.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {visibleReports.map((rep) => {
+                          const targetListing =
+                            rep.targetType === 'listing'
+                              ? listings.find((l) => l.id === rep.targetId)
+                              : undefined;
+                          const targetStore =
+                            rep.targetType === 'store'
+                              ? getStoreById(rep.targetId)
+                              : targetListing
+                                ? getStoreById(targetListing.storeId)
+                                : undefined;
+                          const resolvedTitle = targetListing
+                            ? `${formatListingTitle(targetListing.arabicBrandPrefix, targetListing.model, lang)} — ${formatSdg(targetListing.priceSdg, lang)}`
+                            : targetStore
+                              ? tText(targetStore.name, lang)
+                              : tText(rep.targetTitle, lang);
+
+                          return (
+                            <div
+                              key={rep.id}
+                              className={`rounded-xl border p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                                rep.status === 'open'
+                                  ? 'bg-rose-50/50 border-rose-200'
+                                  : 'bg-slate-50 border-slate-200 opacity-80'
+                              }`}
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="font-bold text-slate-900">{resolvedTitle}</span>
+                                  {targetStore && targetListing && (
+                                    <span className="text-slate-500">
+                                      ({tText(targetStore.name, lang)})
+                                    </span>
+                                  )}
+                                  <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                    {rep.targetType === 'listing'
+                                      ? lang === 'ar'
+                                        ? 'بلاغ إعلان'
+                                        : 'Listing Report'
+                                      : lang === 'ar'
+                                        ? 'بلاغ متجر'
+                                        : 'Store Report'}
+                                  </span>
+                                  <span className="text-slate-500 tabular-nums">
+                                    {formatHumanTimestamp(rep.createdAt, lang)}
+                                  </span>
+                                  {rep.status !== 'open' && (
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                                       {rep.status === 'reviewed'
                                         ? lang === 'ar'
                                           ? 'تمت المراجعة'
@@ -1190,206 +1934,248 @@ export function AdminPortal() {
                                           ? 'مستبعد'
                                           : 'Dismissed'}
                                     </span>
-                                  </>
+                                  )}
+                                </div>
+                                <p className="text-xs font-semibold text-slate-800">
+                                  {lang === 'ar' ? 'السبب: ' : 'Reason: '}
+                                  {getReportReasonLabel(rep.reasonId, lang)}
+                                </p>
+                                {rep.details && (
+                                  <p className="text-xs text-slate-600 leading-relaxed">{rep.details}</p>
+                                )}
+                                {rep.reporterContact && (
+                                  <p className="text-[11px] text-slate-500 font-mono-num">
+                                    {lang === 'ar' ? 'تواصل المُبلّغ: ' : 'Reporter contact: '}
+                                    <span dir="ltr">{rep.reporterContact}</span>
+                                  </p>
                                 )}
                               </div>
-                              <p className="text-xs font-semibold text-slate-800">
-                                {lang === 'ar' ? 'السبب: ' : 'Reason: '}
-                                {getReportReasonLabel(rep.reasonId, lang)}
-                              </p>
-                              {rep.details && (
-                                <p className="text-xs text-slate-600 leading-relaxed">
-                                  {rep.details}
-                                </p>
-                              )}
-                              {rep.reporterContact && (
-                                <p className="text-[11px] text-slate-500 font-mono-num">
-                                  {lang === 'ar' ? 'تواصل المُبلّغ: ' : 'Reporter contact: '}
-                                  <span dir="ltr">{rep.reporterContact}</span>
-                                </p>
-                              )}
-                            </div>
 
-                            {rep.status === 'open' && (
-                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                {targetListing && targetListing.publicationStatus === 'published' && (
+                              {rep.status === 'open' && (
+                                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                  {targetListing && targetListing.publicationStatus === 'published' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setModActionModal({ listing: targetListing, action: 'flag' });
+                                        setModReason(
+                                          `${getReportReasonLabel(rep.reasonId, lang)}${rep.details ? ` — ${rep.details}` : ''}`
+                                        );
+                                      }}
+                                      className="h-8 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold flex items-center gap-1"
+                                    >
+                                      <Flag className="w-3.5 h-3.5" />
+                                      {lang === 'ar' ? 'تعليم الإعلان' : 'Flag Listing'}
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setModActionModal({ listing: targetListing, action: 'flag' });
-                                      setModReason(
-                                        `${getReportReasonLabel(rep.reasonId, lang)}${rep.details ? ` — ${rep.details}` : ''}`
-                                      );
-                                    }}
-                                    className="h-8 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold flex items-center gap-1"
+                                    onClick={() => resolveCustomerReport(rep.id, 'reviewed')}
+                                    className="h-8 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1"
                                   >
-                                    <Flag className="w-3.5 h-3.5" />
-                                    {lang === 'ar' ? 'تعليم الإعلان' : 'Flag Listing'}
+                                    <Check className="w-3.5 h-3.5" />
+                                    {lang === 'ar' ? 'تمت المراجعة' : 'Mark Reviewed'}
                                   </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => resolveCustomerReport(rep.id, 'dismissed')}
+                                    className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                                  >
+                                    {lang === 'ar' ? 'استبعاد' : 'Dismiss'}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 2: PAGINATED ALL LISTINGS MODERATION */}
+                {modTab === 'listings' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(
+                        [
+                          { id: 'all', ar: 'الكل', en: 'All' },
+                          { id: 'published', ar: 'منشور', en: 'Published' },
+                          { id: 'flagged', ar: 'مُعلّم للمراجعة', en: 'Flagged' },
+                          { id: 'paused', ar: 'متوقف', en: 'Paused' },
+                          { id: 'removed_suspended', ar: 'محذوف / معلّق', en: 'Removed' },
+                        ] as const
+                      ).map((pill) => (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => setModStatus(pill.id)}
+                          className={`h-8 px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                            modStatus === pill.id
+                              ? 'bg-blue-700 text-white border-blue-700'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          {lang === 'ar' ? pill.ar : pill.en}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-2xl p-3.5">
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={modSearch}
+                          onChange={(e) => setModSearch(e.target.value)}
+                          placeholder={lang === 'ar' ? 'ابحث بالموديل أو اسم المتجر...' : 'Search model or store...'}
+                          className="w-full h-9 ps-9 pe-3 rounded-xl border border-slate-200 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      {pagedModListings.length === 0 ? (
+                        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2.5">
+                          <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+                          <p className="text-sm font-bold text-slate-900">
+                            {lang === 'ar' ? 'قائمة الإشراف خالية من العناصر المطابقة' : 'Moderation queue is clear'}
+                          </p>
+                          {(modSearch || modStatus !== 'all') && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setModSearch('');
+                                setModStatus('all');
+                              }}
+                              className="h-9 px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              {lang === 'ar' ? 'عرض جميع الإعلانات' : 'Show All Listings'}
+                            </button>
+                          )}
+                        </div>
+                      ) : pagedModListings.map((item) => {
+                        const st = getStoreById(item.storeId);
+                        return (
+                          <div
+                            key={item.id}
+                            className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                          >
+                            <div className="flex items-start gap-3.5 min-w-0">
+                              <SafeImage
+                                src={item.photos[0]?.url}
+                                alt={item.model}
+                                aspectClass="w-20 h-16 rounded-xl shrink-0"
+                              />
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h3 className="text-sm font-bold text-slate-900">
+                                    {formatListingTitle(item.arabicBrandPrefix, item.model, lang)} —{' '}
+                                    <span dir="ltr" className="font-mono-num">{item.storageGb} GB</span>
+                                  </h3>
+                                  <PublicationStatusLabel status={item.publicationStatus} lang={lang} />
+                                </div>
+                                <p className="text-xs text-slate-600">
+                                  <strong className="text-slate-900 font-mono-num">{formatSdg(item.priceSdg, lang)}</strong> ·{' '}
+                                  {formatCondition(item.condition, lang)} ·{' '}
+                                  {st ? `${tText(st.name, lang)} (${formatCity(st.city, lang)})` : ''}
+                                </p>
+                                {item.statusReason && (
+                                  <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                                    {tText(item.statusReason, lang)}
+                                  </p>
                                 )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {item.publicationStatus !== 'published' && (
                                 <button
                                   type="button"
-                                  onClick={() => resolveCustomerReport(rep.id, 'reviewed')}
+                                  onClick={() =>
+                                    moderateListing(item.id, 'clear', {
+                                      ar: 'تمت المراجعة وتأكيد سلامة الإعلان.',
+                                      en: 'Reviewed and cleared for public visibility.',
+                                    })
+                                  }
                                   className="h-8 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1"
                                 >
                                   <Check className="w-3.5 h-3.5" />
-                                  {lang === 'ar' ? 'تمت المراجعة' : 'Mark Reviewed'}
+                                  {lang === 'ar' ? 'تبرئة / نشر' : 'Clear'}
                                 </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModActionModal({ listing: item, action: 'flag' });
+                                  setModReason('');
+                                }}
+                                className="h-8 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold flex items-center gap-1"
+                              >
+                                <Flag className="w-3.5 h-3.5" />
+                                {lang === 'ar' ? 'تعليم للتصحيح' : 'Flag'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModActionModal({ listing: item, action: 'remove' });
+                                  setModReason('');
+                                }}
+                                className="h-8 px-3 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-semibold flex items-center gap-1"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                {lang === 'ar' ? 'إزالة الإعلان' : 'Remove'}
+                              </button>
+                              {hasAdminPermission('suspend_stores') && st?.verificationStatus === 'verified' && (
                                 <button
                                   type="button"
-                                  onClick={() => resolveCustomerReport(rep.id, 'dismissed')}
-                                  className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold"
+                                  onClick={() => {
+                                    setModActionModal({ listing: item, action: 'suspend_store' });
+                                    setModReason('');
+                                  }}
+                                  className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-red-900 text-white text-xs font-semibold flex items-center gap-1"
                                 >
-                                  {lang === 'ar' ? 'استبعاد' : 'Dismiss'}
+                                  <Slash className="w-3.5 h-3.5" />
+                                  {lang === 'ar' ? 'تعليق المتجر' : 'Suspend Store'}
                                 </button>
-                              </div>
-                            )}
+                              )}
+                            </div>
                           </div>
                         );
                       })}
                     </div>
-                  </div>
-                )}
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={modSearch}
-                      onChange={(e) => setModSearch(e.target.value)}
-                      placeholder={lang === 'ar' ? 'ابحث بالموديل أو اسم المتجر...' : 'Search model or store...'}
-                      className="w-full h-9 ps-9 pe-3 rounded-xl border border-slate-200 text-xs"
-                    />
-                  </div>
-                  <select
-                    value={modStatus}
-                    onChange={(e) => setModStatus(e.target.value as 'all' | PublicationStatus)}
-                    className="h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium"
-                  >
-                    <option value="all">{lang === 'ar' ? 'جميع الإعلانات المنشورة والمُعلّمة' : 'All Live & Moderated Listings'}</option>
-                    <option value="published">{formatPublicationStatus('published', lang)}</option>
-                    <option value="paused">{formatPublicationStatus('paused', lang)}</option>
-                    <option value="flagged">{formatPublicationStatus('flagged', lang)}</option>
-                    <option value="removed_suspended">{formatPublicationStatus('removed_suspended', lang)}</option>
-                  </select>
-                </div>
-
-                <div className="space-y-3">
-                  {modListings.length === 0 ? (
-                    <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-2.5">
-                      <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-                      <p className="text-sm font-bold text-slate-900">
-                        {lang === 'ar' ? 'قائمة الإشراف خالية من العناصر المطابقة' : 'Moderation queue is clear'}
-                      </p>
-                      <p className="text-xs text-slate-500 max-w-md mx-auto">
-                        {lang === 'ar'
-                          ? 'لا توجد إعلانات مطابقة للبحث أو الحالة المختارة حالياً. يمكنك مسح الفلاتر لمراجعة جميع الإعلانات المنشورة.'
-                          : 'No listings match the current search or status filter. Reset filters to inspect all published listings.'}
-                      </p>
-                      {(modSearch || modStatus !== 'all') && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setModSearch('');
-                            setModStatus('all');
-                          }}
-                          className="h-9 px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          {lang === 'ar' ? 'عرض جميع الإعلانات' : 'Show All Listings'}
-                        </button>
-                      )}
-                    </div>
-                  ) : modListings.map((item) => {
-                    const st = getStoreById(item.storeId);
-                    return (
-                      <div
-                        key={item.id}
-                        className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                      >
-                        <div className="flex items-start gap-3.5 min-w-0">
-                          <SafeImage
-                            src={item.photos[0]?.url}
-                            alt={item.model}
-                            aspectClass="w-20 h-16 rounded-xl shrink-0"
-                          />
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="text-sm font-bold text-slate-900">
-                                {formatListingTitle(item.arabicBrandPrefix, item.model, lang)} —{' '}
-                                <span dir="ltr" className="font-mono-num">{item.storageGb} GB</span>
-                              </h3>
-                              <PublicationStatusLabel status={item.publicationStatus} lang={lang} />
-                            </div>
-                            <p className="text-xs text-slate-600">
-                              <strong className="text-slate-900 font-mono-num">{formatSdg(item.priceSdg, lang)}</strong> ·{' '}
-                              {formatCondition(item.condition, lang)} ·{' '}
-                              {st ? `${tText(st.name, lang)} (${formatCity(st.city, lang)})` : ''}
-                            </p>
-                            {item.statusReason && (
-                              <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
-                                {tText(item.statusReason, lang)}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          {item.publicationStatus !== 'published' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                moderateListing(item.id, 'clear', {
-                                  ar: 'تمت المراجعة وتأكيد سلامة الإعلان.',
-                                  en: 'Reviewed and cleared for public visibility.',
-                                })
-                              }
-                              className="h-8 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              {lang === 'ar' ? 'تبرئة / نشر' : 'Clear'}
-                            </button>
-                          )}
+                    {modTotalPages > 1 && (
+                      <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3 flex items-center justify-between text-xs text-slate-600">
+                        <span className="font-mono-num">
+                          {lang === 'ar'
+                            ? `صفحة ${modPage} من ${modTotalPages} (${modListings.length} إعلان)`
+                            : `Page ${modPage} of ${modTotalPages} (${modListings.length} listings)`}
+                        </span>
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              setModActionModal({ listing: item, action: 'flag' });
-                              setModReason('');
-                            }}
-                            className="h-8 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold flex items-center gap-1"
+                            disabled={modPage <= 1}
+                            onClick={() => setModPage((p) => Math.max(1, p - 1))}
+                            className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
                           >
-                            <Flag className="w-3.5 h-3.5" />
-                            {lang === 'ar' ? 'تعليم للتصحيح' : 'Flag'}
+                            {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+                            {lang === 'ar' ? 'السابق' : 'Prev'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setModActionModal({ listing: item, action: 'remove' });
-                              setModReason('');
-                            }}
-                            className="h-8 px-3 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-semibold flex items-center gap-1"
+                            disabled={modPage >= modTotalPages}
+                            onClick={() => setModPage((p) => Math.min(modTotalPages, p + 1))}
+                            className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 disabled:opacity-40 inline-flex items-center gap-1"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            {lang === 'ar' ? 'إزالة الإعلان' : 'Remove'}
+                            {lang === 'ar' ? 'التالي' : 'Next'}
+                            {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                           </button>
-                          {hasAdminPermission('suspend_stores') && st?.verificationStatus === 'verified' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setModActionModal({ listing: item, action: 'suspend_store' });
-                                setModReason('');
-                              }}
-                              className="h-8 px-3 rounded-lg bg-slate-900 hover:bg-red-900 text-white text-xs font-semibold flex items-center gap-1"
-                            >
-                              <Slash className="w-3.5 h-3.5" />
-                              {lang === 'ar' ? 'تعليق المتجر' : 'Suspend Store'}
-                            </button>
-                          )}
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+                    )}
+                  </div>
+                )}
               </div>
             )
           )}
@@ -1728,6 +2514,15 @@ export function AdminPortal() {
                           : 'Every verification, moderation, role, and dual-approval action is permanently logged.'}
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={exportAuditCsv}
+                      disabled={filteredAudits.length === 0}
+                      className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 disabled:opacity-40"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {lang === 'ar' ? 'تصدير CSV' : 'Export CSV'}
+                    </button>
                   </div>
 
                   <div className="p-3.5 bg-slate-50 border-b border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -1776,6 +2571,7 @@ export function AdminPortal() {
                       </div>
                     ) : filteredAudits.map((log) => {
                       const expanded = expandedAuditId === log.id;
+                      const act = formatAuditAction(log.action, lang);
                       return (
                         <div key={log.id} className="text-xs">
                           <button
@@ -1784,17 +2580,16 @@ export function AdminPortal() {
                             className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-slate-50 text-start"
                           >
                             <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              <span className="font-bold text-slate-900">{tText(log.actorName, lang)}</span>
-                              <span className="text-slate-400">·</span>
-                              <span className="font-mono-num text-[11px] text-blue-700 font-semibold">
-                                {log.action}
+                              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${act.badgeClass}`}>
+                                {act.label}
                               </span>
+                              <span className="font-bold text-slate-900">{tText(log.actorName, lang)}</span>
                               <span className="text-slate-400">·</span>
                               <span className="text-slate-700 truncate">{tText(log.targetName, lang)}</span>
                             </div>
                             <div className="flex items-center gap-3 shrink-0 text-[11px] text-slate-500">
-                              <LtrValue>{log.ipAddress}</LtrValue>
-                              <LtrValue>{log.timestamp}</LtrValue>
+                              {log.ipAddress && log.ipAddress !== '—' && <LtrValue>{log.ipAddress}</LtrValue>}
+                              <span className="tabular-nums">{formatHumanTimestamp(log.timestamp, lang)}</span>
                               {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                             </div>
                           </button>
@@ -1802,9 +2597,9 @@ export function AdminPortal() {
                             <div className="px-4 pb-3.5 pt-1 bg-slate-50 text-slate-700 space-y-1">
                               <p>{tText(log.details, lang)}</p>
                               <p className="text-[11px] text-slate-500">
-                                {lang === 'ar' ? 'الدور: ' : 'Role: '}
-                                {tText(log.actorRole, lang)} · ID: <LtrValue>{log.id}</LtrValue> · IP:{' '}
-                                <LtrValue>{log.ipAddress}</LtrValue>
+                                {lang === 'ar' ? 'الإجراء التقني: ' : 'Action: '}
+                                <LtrValue>{log.action}</LtrValue> · {lang === 'ar' ? 'الدور: ' : 'Role: '}
+                                {tText(log.actorRole, lang)} · ID: <LtrValue>{log.id}</LtrValue>
                               </p>
                             </div>
                           )}
@@ -1940,14 +2735,14 @@ export function AdminPortal() {
               ? 'سيؤدي تعليق المتجر إلى إخفاء جميع إعلاناته فوراً من تطبيق العملاء وقفل النشر حتى تسوية المخالفة.'
               : 'Suspending this store will immediately hide ALL of its listings from customer discovery and lock publishing.'
             : lang === 'ar'
-              ? 'أدخل سبب الإجراء لإبلاغ التاجر وتوثيقه في سجل التدقيق (A-07).'
+              ? 'أدخل سبب الإجراء لإبلاغ التاجر وتوثيقه في سجل التدقيق.'
               : 'Enter the moderation reason for merchant notification and the audit log.'
         }
         confirmLabel={
           modActionModal?.action === 'suspend_store'
             ? suspendViaDual
               ? lang === 'ar'
-                ? 'إرسال للموافقة المزدوجة (A-07)'
+                ? 'إرسال للموافقة المزدوجة'
                 : 'Submit for Dual Approval'
               : lang === 'ar'
                 ? 'تعليق المتجر فوراً'
@@ -2093,6 +2888,77 @@ export function AdminPortal() {
           setEditingRole(null);
         }}
         onCancel={() => setConfirmRoleSave(false)}
+      />
+
+      {/* Store Directory Suspend Confirmation */}
+      <ConfirmDialog
+        open={Boolean(dirSuspendStore)}
+        title={lang === 'ar' ? 'تعليق المتجر من الدليل' : 'Suspend Store'}
+        description={
+          lang === 'ar'
+            ? `سيتم إخفاء جميع إعلانات "${dirSuspendStore?.name.ar || ''}" من تطبيق العملاء فوراً عند التنفيذ.`
+            : `Suspending "${dirSuspendStore?.name.en || ''}" will hide all of its listings from buyers.`
+        }
+        confirmLabel={
+          suspendViaDual
+            ? lang === 'ar'
+              ? 'إرسال للموافقة المزدوجة'
+              : 'Submit for Dual Approval'
+            : lang === 'ar'
+              ? 'تعليق المتجر فوراً'
+              : 'Suspend Immediately'
+        }
+        cancelLabel={lang === 'ar' ? 'إلغاء' : 'Cancel'}
+        tone="danger"
+        confirmDisabled={!dirSuspendReason.trim()}
+        onConfirm={() => {
+          if (dirSuspendStore && dirSuspendReason.trim()) {
+            suspendStoreDirectOrRequest(
+              dirSuspendStore.id,
+              { ar: dirSuspendReason.trim(), en: dirSuspendReason.trim() },
+              suspendViaDual
+            );
+          }
+          setDirSuspendStore(null);
+          setDirSuspendReason('');
+        }}
+        onCancel={() => setDirSuspendStore(null)}
+      >
+        <div className="space-y-3">
+          <textarea
+            rows={3}
+            value={dirSuspendReason}
+            onChange={(e) => setDirSuspendReason(e.target.value)}
+            placeholder={lang === 'ar' ? 'اكتب سبب تعليق المتجر...' : 'Enter store suspension reason...'}
+            className="w-full p-3 rounded-xl border border-slate-200 text-xs"
+          />
+          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={suspendViaDual}
+              onChange={(e) => setSuspendViaDual(e.target.checked)}
+              className="accent-blue-700"
+            />
+            <span>
+              {lang === 'ar'
+                ? 'تمرير التعليق عبر طلب موافقة مزدوجة (موصى به)'
+                : 'Route suspension through Dual Approval (recommended)'}
+            </span>
+          </label>
+        </div>
+      </ConfirmDialog>
+
+      {/* Global Admin Quick-Jump Command Palette (Ctrl+K) */}
+      <QuickCommandModal
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        lang={lang}
+        items={adminCommandItems}
+        accentClass="text-blue-700 bg-blue-50"
+        placeholder={{
+          ar: 'ابحث عن متجر، قسم، بلاغ، أو إجراء إداري...',
+          en: 'Jump to any store, section, report, or admin tool...',
+        }}
       />
     </div>
   );

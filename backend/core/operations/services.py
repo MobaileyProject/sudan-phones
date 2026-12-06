@@ -295,12 +295,12 @@ def dashboard(actor):
     store = member_store(actor, verified=True)
     today = timezone.localdate()
     days = [today - timedelta(days=i) for i in range(6, -1, -1)]
-    by_day = {
-        m.day: m.views
-        for m in StoreDailyMetrics.objects.filter(store=store, day__gte=days[0])
-    }
+    rows = list(StoreDailyMetrics.objects.filter(store=store, day__gte=days[0]))
+    by_day = {m.day: m.views for m in rows}
+    contacts_by_day = {m.day: m.contact_leads for m in rows}
     return dashboard_counts(Listing.objects.filter(store=store)) | {
-        "daily_views": [{"day": d, "count": by_day.get(d, 0)} for d in days]
+        "daily_views": [{"day": d, "count": by_day.get(d, 0)} for d in days],
+        "daily_contacts": [{"day": d, "count": contacts_by_day.get(d, 0)} for d in days],
     }
 
 
@@ -330,6 +330,7 @@ def overview(actor):
         "daily_searches": by_day.get(today, 0),
         "daily_searches_trend": [{"day": d, "count": by_day.get(d, 0)} for d in days],
         "daily_views": [],
+        "daily_contacts": [],
     }
 
 

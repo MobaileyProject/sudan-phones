@@ -624,7 +624,7 @@ export function ToastContainer() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed bottom-4 start-4 z-[80] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none">
+    <div className="fixed top-4 sm:top-16 inset-x-0 mx-auto sm:inset-x-auto sm:end-4 sm:mx-0 z-[80] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none">
       {toasts.map((toast) => {
         const toneStyles = {
           success: 'bg-emerald-950 text-white border-emerald-800',

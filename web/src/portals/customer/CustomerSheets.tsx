@@ -829,7 +829,7 @@ export function ContactSellerSheet({
             </div>
             <p className="text-xs text-[#60776B] mt-0.5">
               {formatCity(store.city, lang)} ·{' '}
-              {lang === 'ar' ? 'تواصل مباشر بدون تسجيل دخول' : 'Direct store contact · No sign-in needed'}
+              {lang === 'ar' ? 'تواصل مباشر مع المتجر الموثّق' : 'Direct contact with verified store'}
             </p>
           </div>
           <button

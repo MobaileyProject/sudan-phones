@@ -1316,6 +1316,12 @@
           "contact_leads": {
             "type": "integer"
           },
+          "daily_contacts": {
+            "items": {
+              "$ref": "#/components/schemas/DailyPoint"
+            },
+            "type": "array"
+          },
           "daily_views": {
             "items": {
               "$ref": "#/components/schemas/DailyPoint"
@@ -1441,8 +1447,16 @@
       },
       "DocumentData": {
         "properties": {
+          "content_type": {
+            "default": "",
+            "type": "string"
+          },
           "expires_in": {
             "type": "integer"
+          },
+          "file_name": {
+            "default": "",
+            "type": "string"
           },
           "id": {
             "format": "uuid",
@@ -1812,6 +1826,16 @@
       },
       "MeData": {
         "properties": {
+          "admin_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "admin_role_name": {
+            "default": "",
+            "type": "string"
+          },
           "email": {
             "type": "string"
           },
@@ -1820,6 +1844,10 @@
           },
           "id": {
             "type": "integer"
+          },
+          "is_founder": {
+            "default": false,
+            "type": "boolean"
           },
           "merchant": {
             "type": "boolean"
@@ -2426,6 +2454,12 @@
           },
           "contact_leads": {
             "type": "integer"
+          },
+          "daily_contacts": {
+            "items": {
+              "$ref": "#/components/schemas/DailyPoint"
+            },
+            "type": "array"
           },
           "daily_searches": {
             "type": "integer"

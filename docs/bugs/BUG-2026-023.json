@@ -1,0 +1,18 @@
+{
+  "id": "BUG-2026-023",
+  "category": "ui",
+  "severity": "medium",
+  "status": "resolved",
+  "affected_files": [
+    "backend/core/verification/services.py",
+    "backend/core/verification/serializers.py",
+    "web/src/portals/admin/AdminPortal.tsx",
+    "backend/core/tests/test_qa_dashboard_docs.py"
+  ],
+  "affected_endpoints": [
+    "GET /api/v1/admin/verifications/{verification_id}/documents"
+  ],
+  "root_cause": "The verification documents endpoint returned id, kind, and signed url without content_type or file_name, causing AdminPortal to attempt rendering PDF commercial registrations inside an <img> tag and show a broken-image error.",
+  "fix_summary": "Added content_type and file_name to verification document responses and OpenAPI schema, and updated AdminPortal to detect PDFs by content_type/file_name and render a dedicated PDF preview/open card with localized document labels.",
+  "regression_test": "backend/core/tests/test_qa_dashboard_docs.py::DashboardAndVerificationDocsRegressionTests::test_admin_verification_documents_include_content_type_and_file_name"
+}

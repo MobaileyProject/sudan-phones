@@ -115,6 +115,7 @@ class DashboardData(serializers.Serializer):
     views = serializers.IntegerField()
     contact_leads = serializers.IntegerField()
     daily_views = DailyPoint(many=True, default=list)
+    daily_contacts = DailyPoint(many=True, default=list)
 
 
 class DashboardResponse(serializers.Serializer):

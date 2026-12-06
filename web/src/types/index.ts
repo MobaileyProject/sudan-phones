@@ -362,6 +362,7 @@ export type AdminPermission =
   | 'suspend_stores'
   | 'manage_roles'
   | 'view_audit_logs'
+  | 'view_metrics'
   | 'approve_sensitive';
 
 export interface AdminRole {

@@ -249,6 +249,9 @@ export interface ApiMe {
   preferred_locale: 'ar' | 'en';
   role: 'guest' | 'buyer' | 'merchant' | 'admin';
   merchant: boolean;
+  is_founder?: boolean;
+  admin_role_name?: string;
+  admin_permissions?: string[];
 }
 
 export interface ApiStoreChatMessage {

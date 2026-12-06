@@ -8,6 +8,9 @@ import { ToastContainer, TopMessageNotificationBanner } from './components/Desig
 const MerchantPortal = lazy(() =>
   import('./portals/merchant/MerchantPortal').then((m) => ({ default: m.MerchantPortal }))
 );
+const MerchantAuthView = lazy(() =>
+  import('./portals/merchant/MerchantOnboarding').then((m) => ({ default: m.MerchantAuthView }))
+);
 const AdminPortal = lazy(() =>
   import('./portals/admin/AdminPortal').then((m) => ({ default: m.AdminPortal }))
 );
@@ -205,8 +208,26 @@ function ProductionShell() {
 
   const renderSurface = () => {
     if (portal === 'merchant') {
-      if (!session.authenticated || !(session.merchant || session.role === 'merchant')) {
-        return <PortalLoginGate target="merchant" />;
+      if (!session.authenticated) {
+        return (
+          <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
+            <div className="w-full max-w-md space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <button
+                  type="button"
+                  onClick={() => setPortal('customer')}
+                  className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  {lang === 'ar' ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+                  {lang === 'ar' ? 'العودة لتطبيق العملاء' : 'Back to Customer App'}
+                </button>
+              </div>
+              <Suspense fallback={<PortalLoadingFallback />}>
+                <MerchantAuthView onAuthenticated={() => {}} />
+              </Suspense>
+            </div>
+          </div>
+        );
       }
       return (
         <div className="min-h-screen flex flex-col">
