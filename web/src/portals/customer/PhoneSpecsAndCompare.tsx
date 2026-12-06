@@ -507,7 +507,7 @@ export function FullSpecificationsSheet({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="absolute inset-0 z-50 bg-[#102018]/45 backdrop-blur-[4px] flex flex-col justify-end"
+          className="absolute inset-0 z-50 bg-[#102018]/55 flex flex-col justify-end"
           onClick={onClose}
         >
           <motion.div
@@ -1455,7 +1455,7 @@ export function CustomerDetailedPhoneCompare({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="absolute inset-0 z-50 bg-[#102018]/45 backdrop-blur-[4px] flex flex-col justify-end"
+            className="absolute inset-0 z-50 bg-[#102018]/55 flex flex-col justify-end"
             onClick={() => setPickerSlot(null)}
           >
             <motion.div

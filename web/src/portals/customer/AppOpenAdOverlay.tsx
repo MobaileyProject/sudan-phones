@@ -89,7 +89,7 @@ export function AppOpenAdOverlay({
       onClick={() => {
         if (canSkip) onDismiss();
       }}
-      className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-lg flex items-center justify-center p-5"
+      className="fixed inset-0 z-[80] bg-black/75 flex items-center justify-center p-5"
     >
       <motion.div
         initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.93 }}

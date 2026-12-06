@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { memo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -16,12 +16,12 @@ import {
 } from 'lucide-react';
 import { BrandId, Language, PublicationStatus, VerificationStatus } from '../types';
 import { formatPublicationStatus, formatVerificationStatus, tText } from '../i18n/translations';
-import { usePrototype } from '../store/PrototypeContext';
+import { usePrototype, useUiPrefs } from '../store/PrototypeContext';
 
 /**
  * Minimalist Studio Vector Brand Logos for Sudan Phones Catalog
  */
-export function BrandLogo({
+export const BrandLogo = memo(function BrandLogo({
   brandId,
   className = 'w-6 h-6',
 }: {
@@ -181,12 +181,12 @@ export function BrandLogo({
       );
     }
   }
-}
+});
 
 /**
  * Resilient Product / Store Image with Zero-Broken-Image fallback & C-09 failure simulation
  */
-export function SafeImage({
+export const SafeImage = memo(function SafeImage({
   src,
   alt,
   className = '',
@@ -203,11 +203,11 @@ export function SafeImage({
   dark?: boolean;
   clay?: boolean;
 }) {
-  const { sim, lang } = usePrototype();
+  const { brokenImages, lowDataMode, lang } = useUiPrefs();
   const [failed, setFailed] = useState(false);
   const [retrySeed, setRetrySeed] = useState(0);
 
-  const showFallback = !src || failed || sim.brokenImages;
+  const showFallback = !src || failed || brokenImages;
 
   if (showFallback) {
     return (
@@ -232,7 +232,7 @@ export function SafeImage({
                   : 'bg-slate-200/80 text-slate-500'
             }`}
           >
-            {sim.brokenImages || failed ? <ImageOff className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
+            {brokenImages || failed ? <ImageOff className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}
           </div>
           <span
             className={`text-[11px] font-medium line-clamp-1 ${
@@ -241,7 +241,7 @@ export function SafeImage({
           >
             {label || (lang === 'ar' ? 'تعذّر تحميل الصورة' : 'Image unavailable')}
           </span>
-          {failed && !sim.brokenImages && (
+          {failed && !brokenImages && (
             <button
               type="button"
               onClick={(e) => {
@@ -276,11 +276,11 @@ export function SafeImage({
         decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className={`w-full h-full object-cover ${sim.lowDataMode ? 'contrast-[0.96] saturate-[0.9]' : ''}`}
+        className={`w-full h-full object-cover ${lowDataMode ? 'contrast-[0.96] saturate-[0.9]' : ''}`}
       />
     </div>
   );
-}
+});
 
 /**
  * Accessible Semantic Status Label — ALWAYS pairs color with icon + explicit text (never color-only)
@@ -758,7 +758,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/60"
       role="dialog"
       aria-modal="true"
       aria-label={title}

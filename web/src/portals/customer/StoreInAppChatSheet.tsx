@@ -133,7 +133,7 @@ export function StoreInAppChatSheet({
           });
         })
         .catch(() => {});
-    }, 2500);
+    }, 4000);
 
     return () => {
       active = false;
@@ -245,7 +245,7 @@ export function StoreInAppChatSheet({
 
   return (
     <div
-      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/40 backdrop-blur-[3px]"
+      className="absolute inset-0 z-50 flex flex-col justify-end bg-[#15281E]/55"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'ar' ? 'المراسلة داخل التطبيق مع المتجر' : 'In-app chat with store'}

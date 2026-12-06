@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { motion, useReducedMotion } from 'motion/react';
 import {
@@ -54,26 +54,50 @@ import {
   CustomerStartupOverlay,
   FilterBottomSheet,
 } from './CustomerSheets';
-import {
-  CustomerAccountSettings,
-  CustomerCompareOffers,
-  CustomerListingDetails,
-  CustomerStoreProfile,
-} from './CustomerDetailScreens';
-import { StoreInAppChatSheet } from './StoreInAppChatSheet';
 import { AppOpenAdOverlay } from './AppOpenAdOverlay';
 import { DiscountsOffersScreen, HomeStorefrontSections } from './HomeStorefrontSections';
-import { CustomerDetailedPhoneCompare } from './PhoneSpecsAndCompare';
 import { CompactStarRating } from './RatingsComponents';
-import {
-  AuthThemeMode,
-  MobileAppAuthScreens,
-  MobileEntryScreen,
-} from './MobileAppAuthScreens';
-import { StoreMapExplorer } from './StoreMapExplorer';
-import { CustomerNotificationsSheet } from './CustomerNotificationsSheet';
-import { UnifiedMessagesView } from '../../components/UnifiedMessagesView';
+import type { AuthThemeMode, MobileEntryScreen } from './MobileAppAuthScreens';
 import { mergeRecentSearches } from '../../utils/marketplaceHelpers';
+
+const MobileAppAuthScreens = lazy(() =>
+  import('./MobileAppAuthScreens').then((m) => ({ default: m.MobileAppAuthScreens }))
+);
+const CustomerAccountSettings = lazy(() =>
+  import('./CustomerDetailScreens').then((m) => ({ default: m.CustomerAccountSettings }))
+);
+const CustomerCompareOffers = lazy(() =>
+  import('./CustomerDetailScreens').then((m) => ({ default: m.CustomerCompareOffers }))
+);
+const CustomerListingDetails = lazy(() =>
+  import('./CustomerDetailScreens').then((m) => ({ default: m.CustomerListingDetails }))
+);
+const CustomerStoreProfile = lazy(() =>
+  import('./CustomerDetailScreens').then((m) => ({ default: m.CustomerStoreProfile }))
+);
+const CustomerDetailedPhoneCompare = lazy(() =>
+  import('./PhoneSpecsAndCompare').then((m) => ({ default: m.CustomerDetailedPhoneCompare }))
+);
+const StoreMapExplorer = lazy(() =>
+  import('./StoreMapExplorer').then((m) => ({ default: m.StoreMapExplorer }))
+);
+const StoreInAppChatSheet = lazy(() =>
+  import('./StoreInAppChatSheet').then((m) => ({ default: m.StoreInAppChatSheet }))
+);
+const CustomerNotificationsSheet = lazy(() =>
+  import('./CustomerNotificationsSheet').then((m) => ({ default: m.CustomerNotificationsSheet }))
+);
+const UnifiedMessagesView = lazy(() =>
+  import('../../components/UnifiedMessagesView').then((m) => ({ default: m.UnifiedMessagesView }))
+);
+
+function ScreenLoadingFallback() {
+  return (
+    <div className="flex-1 flex items-center justify-center bg-[#EEF3F0] min-h-[240px]">
+      <div className="w-7 h-7 rounded-full border-2 border-[#0F6B5D]/25 border-t-[#0F6B5D] animate-spin" />
+    </div>
+  );
+}
 
 type CustomerTab = 'home' | 'search' | 'messages' | 'brands' | 'stores';
 
@@ -233,6 +257,7 @@ export function CustomerApp() {
   });
   const [compareTrayIds, setCompareTrayIds] = useState<string[]>([]);
   const [storesViewMode, setStoresViewMode] = useState<'list' | 'map'>('list');
+  const [visibleStoresCount, setVisibleStoresCount] = useState(16);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [pendingMessageThreadKey, setPendingMessageThreadKey] = useState<string | null>(null);
 
@@ -683,12 +708,23 @@ export function CustomerApp() {
     setTab('search');
   };
 
+  const favoriteIdSet = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+
+  const listingCountByStoreId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const l of publicListings) {
+      counts.set(l.storeId, (counts.get(l.storeId) || 0) + 1);
+    }
+    return counts;
+  }, [publicListings]);
+
   const ForwardChevron = lang === 'ar' ? ChevronLeft : ChevronRight;
 
   // Clean, Uncluttered Product Card
   const renderPhoneCard = (listing: Listing) => {
     const store = getStoreById(listing.storeId);
     const productRating = getProductRatingSummary(listing.id);
+    const isFav = favoriteIdSet.has(listing.id);
 
     return (
       <div
@@ -702,7 +738,7 @@ export function CustomerApp() {
             navigateTo({ kind: 'listing', listingId: listing.id });
           }
         }}
-        className="group clay-card-interactive clay-focus-ring rounded-[24px] p-2.5 text-start cursor-pointer flex flex-col"
+        className="group perf-card clay-card-interactive clay-focus-ring rounded-[24px] p-2.5 text-start cursor-pointer flex flex-col"
       >
         {/* Clean Product Photo Stage */}
         <div className="relative overflow-hidden rounded-[18px] bg-[#E5EDE8] ring-1 ring-[#172B20]/[0.05]">
@@ -721,11 +757,11 @@ export function CustomerApp() {
               toggleFavorite(listing.id);
             }}
             aria-label={lang === 'ar' ? 'المفضلة' : 'Favorite'}
-            className={`absolute top-2 end-2 w-7 h-7 rounded-full bg-white/90 backdrop-blur-sm shadow-sm flex items-center justify-center transition-colors ${
-              favoriteIds.includes(listing.id) ? 'text-[#C81E3A]' : 'text-[#5A7265] hover:text-[#C81E3A]'
+            className={`absolute top-2 end-2 w-7 h-7 rounded-full bg-white/95 shadow-sm flex items-center justify-center transition-colors ${
+              isFav ? 'text-[#C81E3A]' : 'text-[#5A7265] hover:text-[#C81E3A]'
             }`}
           >
-            <Heart className={`w-3.5 h-3.5 ${favoriteIds.includes(listing.id) ? 'fill-current' : ''}`} />
+            <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-current' : ''}`} />
           </button>
         </div>
 
@@ -1872,59 +1908,76 @@ export function CustomerApp() {
 
             <div className="flex-1 overflow-y-auto thin-scroll px-4 pt-2 pb-24">
               {storesViewMode === 'map' ? (
-                <StoreMapExplorer
-                  stores={verifiedStores}
-                  listings={publicListings}
-                  selectedCity={selectedCity}
-                  onOpenStore={(storeId) => navigateTo({ kind: 'store', storeId })}
-                />
+                <Suspense fallback={<ScreenLoadingFallback />}>
+                  <StoreMapExplorer
+                    stores={verifiedStores}
+                    listings={publicListings}
+                    selectedCity={selectedCity}
+                    onOpenStore={(storeId) => navigateTo({ kind: 'store', storeId })}
+                  />
+                </Suspense>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {verifiedStores.map((st) => {
-                    const count = publicListings.filter((l) => l.storeId === st.id).length;
-                    const stRating = getStoreRatingSummary(st.id);
-                    return (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => navigateTo({ kind: 'store', storeId: st.id })}
-                        className="w-full clay-card-interactive clay-focus-ring rounded-[26px] p-2.5 text-start"
-                      >
-                        <div className="relative overflow-hidden rounded-[18px]">
-                          <SafeImage
-                            clay
-                            src={st.bannerImage}
-                            alt={tText(st.name, lang)}
-                            aspectClass="aspect-[16/7]"
-                          />
-                        </div>
-                        <div className="px-2 pt-3 pb-1.5 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <h3 className="text-sm font-bold text-[#172B20] truncate">
-                                {tText(st.name, lang)}
-                              </h3>
-                              <ShieldCheck className="w-4 h-4 text-[#2D6145] shrink-0" />
-                            </div>
-                            <CompactStarRating
-                              average={stRating.average}
-                              count={stRating.count}
-                              size="xs"
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {verifiedStores.slice(0, visibleStoresCount).map((st) => {
+                      const count = listingCountByStoreId.get(st.id) || 0;
+                      const stRating = getStoreRatingSummary(st.id);
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => navigateTo({ kind: 'store', storeId: st.id })}
+                          className="w-full perf-card clay-card-interactive clay-focus-ring rounded-[26px] p-2.5 text-start"
+                        >
+                          <div className="relative overflow-hidden rounded-[18px]">
+                            <SafeImage
+                              clay
+                              src={st.bannerImage}
+                              alt={tText(st.name, lang)}
+                              aspectClass="aspect-[16/7]"
                             />
                           </div>
-                          <p className="text-xs text-[#546B5F] line-clamp-1">
-                            {formatCity(st.city, lang)} · {tText(st.address, lang)}
-                          </p>
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <p className="text-[#758C80] truncate">{tText(st.openingHours, lang)}</p>
-                            <span className="font-bold text-[#245A3D] font-mono-num whitespace-nowrap shrink-0">
-                              {count} {lang === 'ar' ? 'جهاز' : 'phones'}
-                            </span>
+                          <div className="px-2 pt-3 pb-1.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <h3 className="text-sm font-bold text-[#172B20] truncate">
+                                  {tText(st.name, lang)}
+                                </h3>
+                                <ShieldCheck className="w-4 h-4 text-[#2D6145] shrink-0" />
+                              </div>
+                              <CompactStarRating
+                                average={stRating.average}
+                                count={stRating.count}
+                                size="xs"
+                              />
+                            </div>
+                            <p className="text-xs text-[#546B5F] line-clamp-1">
+                              {formatCity(st.city, lang)} · {tText(st.address, lang)}
+                            </p>
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <p className="text-[#758C80] truncate">{tText(st.openingHours, lang)}</p>
+                              <span className="font-bold text-[#245A3D] font-mono-num whitespace-nowrap shrink-0">
+                                {count} {lang === 'ar' ? 'جهاز' : 'phones'}
+                              </span>
+                            </div>
                           </div>
-                        </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {verifiedStores.length > visibleStoresCount && (
+                    <div className="flex justify-center pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleStoresCount((c) => c + 16)}
+                        className="clay-pill clay-focus-ring h-11 px-6 rounded-full text-xs font-bold text-[#172B20]"
+                      >
+                        {lang === 'ar'
+                          ? `عرض المزيد من المتاجر (${verifiedStores.length - visibleStoresCount} متبقي)`
+                          : `Load more stores (${verifiedStores.length - visibleStoresCount} remaining)`}
                       </button>
-                    );
-                  })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -1934,13 +1987,15 @@ export function CustomerApp() {
         {/* TAB 5: MESSAGES (OUTSIDE STORE PORTAL — PEOPLE LIST FIRST, FULL-SCREEN CHAT ON CLICK) */}
         {tab === 'messages' && (
           <div className="flex-1 overflow-y-auto thin-scroll px-4 pt-4 pb-24">
-            <UnifiedMessagesView
-              mode={isMerchantAccount ? 'merchant' : 'buyer'}
-              initialThreadKey={pendingMessageThreadKey}
-              onInitialThreadConsumed={() => setPendingMessageThreadKey(null)}
-              onNotificationsChanged={refreshMessagingAndNotifications}
-              embeddedInCustomerApp
-            />
+            <Suspense fallback={<ScreenLoadingFallback />}>
+              <UnifiedMessagesView
+                mode={isMerchantAccount ? 'merchant' : 'buyer'}
+                initialThreadKey={pendingMessageThreadKey}
+                onInitialThreadConsumed={() => setPendingMessageThreadKey(null)}
+                onNotificationsChanged={refreshMessagingAndNotifications}
+                embeddedInCustomerApp
+              />
+            </Suspense>
           </div>
         )}
 
@@ -2072,72 +2127,90 @@ export function CustomerApp() {
       <div
         className={`relative flex-1 min-h-0 w-full max-w-5xl mx-auto flex flex-col overflow-hidden ${bottomBarBgClass} lg:shadow-xl lg:border-x lg:border-[#172B20]/[0.06]`}
       >
-        {renderMobileScreenBody()}
+        <Suspense fallback={<ScreenLoadingFallback />}>
+          {renderMobileScreenBody()}
+        </Suspense>
         <CustomerStartupOverlay />
-        <AppOpenAdOverlay
-          ad={openAd}
-          onDismiss={() => setOpenAdQueue((prev) => prev.slice(1))}
-          onAction={(ad) => {
-            setOpenAdQueue([]);
-            setEntryScreen(null);
-            if (ad.listingId) {
-              navigateTo({ kind: 'listing', listingId: ad.listingId });
-            } else {
-              navigateTo({ kind: 'store', storeId: ad.storeId });
-            }
-          }}
-        />
-        <CitySelectorSheet open={citySheetOpen} onClose={() => setCitySheetOpen(false)} />
-        <FilterBottomSheet
-          open={filterSheetOpen}
-          filters={filters}
-          onApply={(next) => setFilters(next)}
-          onReset={() => setFilters(DEFAULT_FILTERS)}
-          onClose={() => setFilterSheetOpen(false)}
-        />
-        <CustomerNotificationsSheet
-          open={notificationsOpen}
-          notifications={notifications}
-          alerts={priceAlerts}
-          onClose={() => setNotificationsOpen(false)}
-          onMarkAllRead={handleMarkAllNotificationsRead}
-          onDeleteAlert={handleDeletePriceAlert}
-          onOpenListing={(listingId) => {
-            setNotificationsOpen(false);
-            navigateTo({ kind: 'listing', listingId });
-          }}
-          onOpenStore={(storeId) => {
-            setNotificationsOpen(false);
-            navigateTo({ kind: 'store', storeId });
-          }}
-          onOpenMessageThread={(threadKey) => {
-            setNotificationsOpen(false);
-            setSubScreen({ kind: 'none' });
-            setHistoryStack([]);
-            setTab('messages');
-            if (threadKey) setPendingMessageThreadKey(threadKey);
-          }}
-        />
-        <ContactSellerSheet
-          listing={contactTarget.listing}
-          store={contactTarget.store}
-          onClose={() => setContactTarget({ listing: null, store: null })}
-          onOpenInAppChat={(listing, store) => {
-            if (!requireSignedInForAction('لإرسال رسالة للمتجر', 'message the store')) return;
-            setContactTarget({ listing: null, store: null });
-            setChatTarget({ listing, store });
-          }}
-        />
-        <StoreInAppChatSheet
-          listing={chatTarget.listing}
-          store={chatTarget.store}
-          onClose={() => setChatTarget({ listing: null, store: null })}
-          onSwitchToExternalContact={(listing, store) => {
-            if (!requireSignedInForAction('للتواصل مع المتجر', 'contact the store')) return;
-            setContactTarget({ listing, store });
-          }}
-          onMessagesChanged={refreshMessagingAndNotifications}
-        />
+        {openAd && (
+          <AppOpenAdOverlay
+            ad={openAd}
+            onDismiss={() => setOpenAdQueue((prev) => prev.slice(1))}
+            onAction={(ad) => {
+              setOpenAdQueue([]);
+              setEntryScreen(null);
+              if (ad.listingId) {
+                navigateTo({ kind: 'listing', listingId: ad.listingId });
+              } else {
+                navigateTo({ kind: 'store', storeId: ad.storeId });
+              }
+            }}
+          />
+        )}
+        {citySheetOpen && (
+          <CitySelectorSheet open={citySheetOpen} onClose={() => setCitySheetOpen(false)} />
+        )}
+        {filterSheetOpen && (
+          <FilterBottomSheet
+            open={filterSheetOpen}
+            filters={filters}
+            onApply={(next) => setFilters(next)}
+            onReset={() => setFilters(DEFAULT_FILTERS)}
+            onClose={() => setFilterSheetOpen(false)}
+          />
+        )}
+        {notificationsOpen && (
+          <Suspense fallback={null}>
+            <CustomerNotificationsSheet
+              open={notificationsOpen}
+              notifications={notifications}
+              alerts={priceAlerts}
+              onClose={() => setNotificationsOpen(false)}
+              onMarkAllRead={handleMarkAllNotificationsRead}
+              onDeleteAlert={handleDeletePriceAlert}
+              onOpenListing={(listingId) => {
+                setNotificationsOpen(false);
+                navigateTo({ kind: 'listing', listingId });
+              }}
+              onOpenStore={(storeId) => {
+                setNotificationsOpen(false);
+                navigateTo({ kind: 'store', storeId });
+              }}
+              onOpenMessageThread={(threadKey) => {
+                setNotificationsOpen(false);
+                setSubScreen({ kind: 'none' });
+                setHistoryStack([]);
+                setTab('messages');
+                if (threadKey) setPendingMessageThreadKey(threadKey);
+              }}
+            />
+          </Suspense>
+        )}
+        {contactTarget.store && (
+          <ContactSellerSheet
+            listing={contactTarget.listing}
+            store={contactTarget.store}
+            onClose={() => setContactTarget({ listing: null, store: null })}
+            onOpenInAppChat={(listing, store) => {
+              if (!requireSignedInForAction('لإرسال رسالة للمتجر', 'message the store')) return;
+              setContactTarget({ listing: null, store: null });
+              setChatTarget({ listing, store });
+            }}
+          />
+        )}
+        {chatTarget.store && (
+          <Suspense fallback={null}>
+            <StoreInAppChatSheet
+              listing={chatTarget.listing}
+              store={chatTarget.store}
+              onClose={() => setChatTarget({ listing: null, store: null })}
+              onSwitchToExternalContact={(listing, store) => {
+                if (!requireSignedInForAction('للتواصل مع المتجر', 'contact the store')) return;
+                setContactTarget({ listing, store });
+              }}
+              onMessagesChanged={refreshMessagingAndNotifications}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );

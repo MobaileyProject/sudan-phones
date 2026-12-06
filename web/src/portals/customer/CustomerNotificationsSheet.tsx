@@ -34,7 +34,7 @@ export function CustomerNotificationsSheet({
 
   return (
     <div
-      className="absolute inset-0 z-50 bg-[#102018]/45 backdrop-blur-[3px] flex flex-col justify-end"
+      className="absolute inset-0 z-50 bg-[#102018]/55 flex flex-col justify-end"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'ar' ? 'الإشعارات وتنبيهات الأسعار' : 'Notifications and price alerts'}

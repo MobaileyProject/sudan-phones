@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   AlertCircle,
@@ -47,7 +47,12 @@ import {
 } from '../../i18n/translations';
 import { usePrototype } from '../../store/PrototypeContext';
 import { api, uploadMediaFile } from '../../api/client';
-import { RealStoreMapPicker } from '../../components/RealStoreMapPicker';
+
+const RealStoreMapPicker = lazy(() =>
+  import('../../components/RealStoreMapPicker').then((m) => ({
+    default: m.RealStoreMapPicker,
+  }))
+);
 import {
   AuthFieldError,
   AuthFieldLabel,
@@ -3050,22 +3055,33 @@ export function MobileAppAuthScreens({
 
               {/* Real Interactive Map (Leaflet + OSM + Search + GPS Blue Dot) */}
               <div className="p-4 space-y-4 overflow-y-auto thin-scroll auth-safe-bottom">
-                <RealStoreMapPicker
-                  lat={draftPin.lat}
-                  lng={draftPin.lng}
-                  lang={lang}
-                  cityHintEn={formatCity(regCity, 'en')}
-                  onChange={(pt) =>
-                    setDraftPin({
-                      lat: pt.lat,
-                      lng: pt.lng,
-                      labelAr: pt.labelAr,
-                      labelEn: pt.labelEn,
-                      xPct: 50,
-                      yPct: 50,
-                    })
+                <Suspense
+                  fallback={
+                    <div className="h-72 w-full rounded-[14px] border border-[var(--border)] bg-[var(--field)] flex items-center justify-center">
+                      <div className="w-7 h-7 rounded-full border-2 border-[var(--brand)]/25 border-t-[var(--brand)] animate-spin" />
+                    </div>
                   }
-                />
+                >
+                  <RealStoreMapPicker
+                    lat={draftPin.lat}
+                    lng={draftPin.lng}
+                    lang={lang}
+                    cityHintEn={formatCity(regCity, 'en')}
+                    onChange={(pt) => {
+                      const nextPin = {
+                        lat: pt.lat,
+                        lng: pt.lng,
+                        labelAr: pt.labelAr,
+                        labelEn: pt.labelEn,
+                        xPct: 50,
+                        yPct: 50,
+                      };
+                      setDraftPin(nextPin);
+                      setPickedMapLocation(nextPin);
+                      clearError();
+                    }}
+                  />
+                </Suspense>
 
                 {/* Quick District Shortcuts */}
                 <div className="flex items-center gap-2 overflow-x-auto pb-1 thin-scroll">
