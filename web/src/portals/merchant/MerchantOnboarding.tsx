@@ -31,7 +31,7 @@ export function MerchantAuthView({
 }: {
   onAuthenticated: (mode: 'signin' | 'register') => void;
 }) {
-  const { lang, pushToast, loginWithBackend, refreshMerchantData } = usePrototype();
+  const { lang, pushToast, loginWithBackend, hydrateSession, refreshMerchantData } = usePrototype();
   const [authTab, setAuthTab] = useState<'signin' | 'register' | 'recovery'>('signin');
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
   const [otpChannel, setOtpChannel] = useState<'whatsapp' | 'email'>('whatsapp');
@@ -188,6 +188,7 @@ export function MerchantAuthView({
         setStep('credentials');
       } else {
         await api.verifyOtp({ code: otp.trim(), channel: otpChannel });
+        await hydrateSession();
         await refreshMerchantData();
         pushToast('success', {
           ar: 'تم توثيق الحساب بنجاح.',

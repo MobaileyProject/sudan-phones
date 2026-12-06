@@ -70,6 +70,8 @@ class VerificationListResponse(serializers.Serializer):
 class DocumentData(serializers.Serializer):
     id = serializers.UUIDField()
     kind = serializers.CharField()
+    content_type = serializers.CharField(required=False, default="")
+    file_name = serializers.CharField(required=False, default="")
     url = serializers.URLField()
     expires_in = serializers.IntegerField()
 

@@ -651,10 +651,14 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         try {
           const dash = await api.getMyDashboard();
           if (dash.data) {
+            const contactsByDay = new Map<string, number>();
+            for (const c of dash.data.daily_contacts || []) {
+              contactsByDay.set(String(c.day || ''), Number(c.count || 0));
+            }
             dailyViews = (dash.data.daily_views || []).map((d: any) => ({
               day: bi(String(d.day || '').slice(5)),
               views: Number(d.count || 0),
-              contacts: 0,
+              contacts: contactsByDay.get(String(d.day || '')) ?? 0,
             }));
             dashStats = { views: dash.data.views || 0, contact_leads: dash.data.contact_leads || 0 };
           }
@@ -700,7 +704,14 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         api.getAuditEvents().catch(() => ({ data: [] })),
         api.getAdminAds().catch(() => ({ data: [] })),
       ]);
-      if (overviewRes.data) setAdminOverview(overviewRes.data);
+      if (overviewRes.data) {
+        const ov: any = overviewRes.data;
+        setAdminOverview({
+          ...ov,
+          published_listings: ov.published_listings ?? ov.active_listings ?? 0,
+          contact_leads_7d: ov.contact_leads_7d ?? ov.contact_leads ?? 0,
+        });
+      }
       const verifs = verifRes.data || [];
       setAdminVerifications(verifs);
       // Merge pending verification stores into stores list for A-03/A-04
@@ -1328,22 +1339,51 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     return stores.find((s) => s.id === activeMerchantStoreId) || stores[0] || FALLBACK_STORE;
   }, [merchantStore, stores, activeMerchantStoreId]);
 
-  const activeAdminUser = useMemo(
-    () => adminUsers.find((u) => u.id === activeAdminUserId) || adminUsers[0] || FALLBACK_ADMIN,
-    [adminUsers, activeAdminUserId]
-  );
+  const activeAdminUser = useMemo(() => {
+    if (me && session.role === 'admin') {
+      const matched = adminUsers.find((u) => u.id === String(me.id));
+      if (matched) return matched;
+      return {
+        ...FALLBACK_ADMIN,
+        id: String(me.id),
+        name: bi(me.name || 'Admin'),
+        email: me.email || '',
+        roleId: me.is_founder ? 'founder' : (me.admin_role_name || 'delegated'),
+      };
+    }
+    return adminUsers.find((u) => u.id === activeAdminUserId) || adminUsers[0] || FALLBACK_ADMIN;
+  }, [me, session.role, adminUsers, activeAdminUserId]);
 
-  const activeAdminRole = useMemo(
-    () => adminRoles.find((r) => r.id === activeAdminUser.roleId) || FOUNDER_ROLE,
-    [adminRoles, activeAdminUser]
-  );
+  const activeAdminRole = useMemo(() => {
+    if (me && session.role === 'admin') {
+      if (me.is_founder) return FOUNDER_ROLE;
+      const perms = (me.admin_permissions || []) as AdminPermission[];
+      const roleLabel = me.admin_role_name || 'Operations Staff';
+      return {
+        id: roleLabel.toLowerCase().replace(/\s+/g, '_'),
+        name: bi(roleLabel),
+        description: bi(roleLabel),
+        permissions: perms,
+        isSystemFounder: false,
+      };
+    }
+    return adminRoles.find((r) => r.id === activeAdminUser.roleId) || FOUNDER_ROLE;
+  }, [me, session.role, adminRoles, activeAdminUser]);
 
   const hasAdminPermission = useCallback(
     (perm: AdminPermission) => {
-      if (session.role === 'admin') return true;
+      if (session.role !== 'admin') return false;
+      if (me?.is_founder) return true;
+      if (me && Array.isArray(me.admin_permissions)) {
+        const granted = new Set(me.admin_permissions);
+        if (granted.has(perm)) return true;
+        if (perm === 'review_stores' && granted.has('verify_stores')) return true;
+        if (perm === 'view_audit_logs' && granted.has('view_audit')) return true;
+        return false;
+      }
       return activeAdminRole.id === 'founder' || activeAdminRole.permissions.includes(perm);
     },
-    [session.role, activeAdminRole]
+    [session.role, me, activeAdminRole]
   );
 
   const storesByIdMap = useMemo(() => {

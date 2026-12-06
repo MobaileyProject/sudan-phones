@@ -1,0 +1,20 @@
+{
+  "id": "BUG-2026-025",
+  "category": "auth",
+  "severity": "high",
+  "status": "resolved",
+  "affected_files": [
+    "backend/core/operations/authorization.py",
+    "backend/core/identity/services.py",
+    "backend/core/identity/serializers.py",
+    "web/src/api/client.ts",
+    "web/src/store/PrototypeContext.tsx",
+    "backend/core/tests/test_qa_dashboard_docs.py"
+  ],
+  "affected_endpoints": [
+    "GET /api/v1/me"
+  ],
+  "root_cause": "GET /api/v1/me omitted founder status, admin role name, and delegated permission list, and PrototypeContext.hasAdminPermission short-circuited to true for any session.role === 'admin', displaying Founder role labels and exposing Founder-only UI sections to delegated moderators.",
+  "fix_summary": "Added admin_role_info() to core.operations.authorization, exposed is_founder, admin_role_name, and admin_permissions on GET /api/v1/me (and OpenAPI), and updated PrototypeContext to enforce real delegated permissions and role display in AdminPortal.",
+  "regression_test": "backend/core/tests/test_qa_dashboard_docs.py::DashboardAndVerificationDocsRegressionTests::test_auth_me_exposes_real_admin_permissions_for_founder_and_moderator"
+}

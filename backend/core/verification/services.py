@@ -122,6 +122,8 @@ def documents(actor, verification_id):
         {
             "id": doc.asset_id,
             "kind": doc.asset.kind,
+            "content_type": doc.asset.content_type,
+            "file_name": f"{doc.asset.kind}.{'pdf' if doc.asset.content_type == 'application/pdf' else 'jpg'}",
             "url": provider.private_url(doc.asset.processed_key, 900),
             "expires_in": 900,
         }

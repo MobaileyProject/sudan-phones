@@ -96,6 +96,11 @@ class MeData(serializers.Serializer):
     preferred_locale = serializers.CharField()
     role = serializers.ChoiceField(choices=["guest", "buyer", "merchant", "admin"])
     merchant = serializers.BooleanField()
+    is_founder = serializers.BooleanField(default=False)
+    admin_role_name = serializers.CharField(allow_blank=True, default="")
+    admin_permissions = serializers.ListField(
+        child=serializers.CharField(), default=list
+    )
 
 
 class MeResponse(serializers.Serializer):

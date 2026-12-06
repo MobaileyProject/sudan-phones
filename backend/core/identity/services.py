@@ -290,8 +290,11 @@ def login_google(data):
 
 def me_data(actor):
     require_actor(actor)
+    from core.operations.authorization import admin_role_info
+
     account = Account.objects.filter(user=actor).first()
     sess = session_data(actor)
+    admin_info = admin_role_info(actor)
     return {
         "id": actor.pk,
         "name": actor.first_name or actor.username,
@@ -303,6 +306,9 @@ def me_data(actor):
         "preferred_locale": account.preferred_locale if account else "ar",
         "role": sess["role"],
         "merchant": sess["merchant"],
+        "is_founder": admin_info["is_founder"],
+        "admin_role_name": admin_info["admin_role_name"],
+        "admin_permissions": admin_info["admin_permissions"],
     }
 
 
