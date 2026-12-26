@@ -21,7 +21,7 @@ class ApiResponseMiddleware:
             response['Access-Control-Allow-Origin'] = origin
             response['Access-Control-Allow-Credentials'] = 'true'
             response['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
-            response['Access-Control-Allow-Headers'] = 'Content-Type, X-CSRFToken, X-Session-Token, X-Chat-Visitor-Id, Idempotency-Key, Accept-Language'
+            response['Access-Control-Allow-Headers'] = 'Content-Type, X-CSRFToken, X-Session-Token, X-Client-Platform, X-Chat-Visitor-Id, Idempotency-Key, Accept-Language'
             response['Access-Control-Expose-Headers'] = 'X-CSRFToken, X-Session-Token, X-Request-ID, Content-Language'
             vary = response.get('Vary', '')
             if 'Origin' not in vary:
@@ -61,7 +61,17 @@ class ApiResponseMiddleware:
             response = JsonResponse(error_payload(response.status_code, request.api_locale), status=response.status_code)
         user = getattr(request, 'user', None)
         session = getattr(request, 'session', None)
-        if user is not None and getattr(user, 'is_authenticated', False) and session is not None and session.session_key:
+        is_native_mobile = (
+            request.headers.get('X-Client-Platform', '').lower() == 'capacitor'
+            or bool(session_token)
+        )
+        if (
+            is_native_mobile
+            and user is not None
+            and getattr(user, 'is_authenticated', False)
+            and session is not None
+            and session.session_key
+        ):
             response['X-Session-Token'] = session.session_key
         response['X-Request-ID'] = request.request_id
         response['Content-Language'] = request.api_locale

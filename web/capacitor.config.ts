@@ -1,15 +1,17 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
+const allowCleartext = process.env.CAP_ALLOW_CLEARTEXT === 'true';
+
 const config: CapacitorConfig = {
   appId: 'sd.sudanphones.app',
   appName: 'Mobiely',
   webDir: 'dist',
   server: {
-    androidScheme: 'http',
-    cleartext: true,
+    androidScheme: allowCleartext ? 'http' : 'https',
+    cleartext: allowCleartext,
   },
   android: {
-    allowMixedContent: true,
+    allowMixedContent: allowCleartext,
   },
   plugins: {
     CapacitorHttp: {

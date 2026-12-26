@@ -324,3 +324,31 @@ class SecurityHardeningTests(TestCase):
             format="json",
         )
         self.assertEqual(q_res.status_code, 401)
+
+    def test_web_browser_does_not_receive_session_token_header_but_capacitor_does(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        web_client = APIClient()
+        login_res = web_client.post(
+            "/api/v1/auth/login",
+            {"phone": "+249912340001", "password": "OwnerPass42!"},
+            format="json",
+        )
+        self.assertEqual(login_res.status_code, 200, login_res.content)
+        self.assertNotIn("X-Session-Token", login_res)
+
+        me_web = web_client.get("/api/v1/me")
+        self.assertEqual(me_web.status_code, 200)
+        self.assertNotIn("X-Session-Token", me_web)
+
+        me_cap = web_client.get("/api/v1/me", HTTP_X_CLIENT_PLATFORM="capacitor")
+        self.assertEqual(me_cap.status_code, 200)
+        session_token = me_cap.get("X-Session-Token")
+        self.assertTrue(session_token)
+
+        # Native client can resume the same session using X-Session-Token without cookies
+        resumed = APIClient().get("/api/v1/me", HTTP_X_SESSION_TOKEN=session_token)
+        self.assertEqual(resumed.status_code, 200)
+        self.assertEqual(resumed.data["data"]["phone"], "+249912340001")
+        self.assertEqual(resumed.get("X-Session-Token"), session_token)

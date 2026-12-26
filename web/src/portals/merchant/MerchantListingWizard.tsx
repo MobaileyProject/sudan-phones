@@ -899,9 +899,12 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
             {selectionTrail.map((item, idx) => (
               <React.Fragment key={`${item}-${idx}`}>
                 {idx > 0 && <span aria-hidden="true">·</span>}
-                <span className={idx === selectionTrail.length - 1 ? 'font-semibold text-slate-800' : ''}>
+                <bdi
+                  dir={/[A-Za-z0-9]/.test(item) && !/[\u0600-\u06FF]/.test(item) ? 'ltr' : 'auto'}
+                  className={idx === selectionTrail.length - 1 ? 'font-semibold text-slate-800 tabular-nums' : 'tabular-nums'}
+                >
                   {item}
-                </span>
+                </bdi>
               </React.Fragment>
             ))}
           </div>
@@ -1372,7 +1375,13 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-slate-500" />
-                    {lang === 'ar' ? 'المساحة التخزينية (GB) *' : 'Storage Capacity (GB) *'}
+                    {lang === 'ar' ? (
+                      <>
+                        المساحة التخزينية (<bdi dir="ltr">GB</bdi>) *
+                      </>
+                    ) : (
+                      'Storage Capacity (GB) *'
+                    )}
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {STORAGE_PRESETS.map((s) => (
@@ -1386,7 +1395,7 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                             : 'border-slate-200 text-slate-700 hover:border-slate-300'
                         }`}
                       >
-                        {s >= 1024 ? '1TB' : `${s}GB`}
+                        <bdi dir="ltr">{s >= 1024 ? '1TB' : `${s}GB`}</bdi>
                       </button>
                     ))}
                   </div>
@@ -1405,7 +1414,13 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Cpu className="w-3.5 h-3.5 text-slate-500" />
-                    {lang === 'ar' ? 'الذاكرة العشوائية / الرام (GB) *' : 'RAM (GB) *'}
+                    {lang === 'ar' ? (
+                      <>
+                        الذاكرة العشوائية / الرام (<bdi dir="ltr">GB</bdi>) *
+                      </>
+                    ) : (
+                      'RAM (GB) *'
+                    )}
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {RAM_PRESETS.map((r) => (
@@ -1419,7 +1434,7 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                             : 'border-slate-200 text-slate-700 hover:border-slate-300'
                         }`}
                       >
-                        {r}GB
+                        <bdi dir="ltr">{r}GB</bdi>
                       </button>
                     ))}
                   </div>
@@ -1880,9 +1895,9 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                     ? 'مستعمل'
                     : 'Used'}{' '}
                 ·{' '}
-                <span dir="ltr" className="tabular-nums">
+                <bdi dir="ltr" className="tabular-nums">
                   {Number(storageGb) >= 1024 ? `${Number(storageGb) / 1024}TB` : `${storageGb}GB`} / {ramGb}GB RAM
-                </span>
+                </bdi>
                 {color.trim() ? ` · ${color.trim()}` : ''}
                 {Number(priceSdg) > 0 ? ` · ${formatSdg(Number(priceSdg), lang)}` : ''}
               </p>

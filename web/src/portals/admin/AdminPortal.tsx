@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -76,8 +76,12 @@ import {
   formatDocKind,
   formatHumanTimestamp,
 } from '../../utils/adminFormatting';
-import { AdminSponsoredAdsPanel } from './AdminSponsoredAdsPanel';
-import { AdminCatalogPanel } from './AdminCatalogPanel';
+const AdminSponsoredAdsPanel = lazy(() =>
+  import('./AdminSponsoredAdsPanel').then((m) => ({ default: m.AdminSponsoredAdsPanel }))
+);
+const AdminCatalogPanel = lazy(() =>
+  import('./AdminCatalogPanel').then((m) => ({ default: m.AdminCatalogPanel }))
+);
 
 type AdminSection = 'overview' | 'verification' | 'stores' | 'moderation' | 'catalog' | 'ads' | 'roles' | 'audit';
 
@@ -2356,7 +2360,17 @@ export function AdminPortal() {
           )}
 
           {/* PHONE CATALOG MANAGER */}
-          {section === 'catalog' && <AdminCatalogPanel />}
+          {section === 'catalog' && (
+            <Suspense
+              fallback={
+                <div className="bg-white border border-slate-200 rounded-2xl p-6">
+                  <TableRowsSkeleton rows={4} />
+                </div>
+              }
+            >
+              <AdminCatalogPanel />
+            </Suspense>
+          )}
 
           {/* A-06: ROLES AND PERMISSIONS */}
           {section === 'roles' && (
@@ -2817,7 +2831,17 @@ export function AdminPortal() {
           )}
 
           {/* SPONSORED APP-OPEN ADS */}
-          {section === 'ads' && <AdminSponsoredAdsPanel />}
+          {section === 'ads' && (
+            <Suspense
+              fallback={
+                <div className="bg-white border border-slate-200 rounded-2xl p-6">
+                  <TableRowsSkeleton rows={4} />
+                </div>
+              }
+            >
+              <AdminSponsoredAdsPanel />
+            </Suspense>
+          )}
         </main>
       </div>
 

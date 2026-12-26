@@ -92,12 +92,23 @@ import {
   MerchantOnboardingFlow,
   MerchantVerificationTracker,
 } from './MerchantOnboarding';
-import { MerchantListingWizard } from './MerchantListingWizard';
-import { MerchantInboxPanel } from './MerchantInboxPanel';
-import { MerchantListingEditModal } from './MerchantListingEditModal';
-import { MerchantAdRequestModal } from './MerchantAdRequestModal';
-import { MerchantPriceListModal } from './MerchantPriceListModal';
 import { computeUsdRatePriceUpdates } from '../../utils/marketplaceHelpers';
+
+const MerchantListingWizard = lazy(() =>
+  import('./MerchantListingWizard').then((m) => ({ default: m.MerchantListingWizard }))
+);
+const MerchantInboxPanel = lazy(() =>
+  import('./MerchantInboxPanel').then((m) => ({ default: m.MerchantInboxPanel }))
+);
+const MerchantListingEditModal = lazy(() =>
+  import('./MerchantListingEditModal').then((m) => ({ default: m.MerchantListingEditModal }))
+);
+const MerchantAdRequestModal = lazy(() =>
+  import('./MerchantAdRequestModal').then((m) => ({ default: m.MerchantAdRequestModal }))
+);
+const MerchantPriceListModal = lazy(() =>
+  import('./MerchantPriceListModal').then((m) => ({ default: m.MerchantPriceListModal }))
+);
 
 const RealStoreMapPicker = lazy(() =>
   import('../../components/RealStoreMapPicker').then((m) => ({ default: m.RealStoreMapPicker }))
@@ -574,6 +585,60 @@ export function MerchantPortal() {
     } finally {
       setDuplicatingId(null);
     }
+  };
+
+  const handleShareListingWhatsApp = (item: Listing) => {
+    const storeName = tText(activeMerchantStore.name, lang);
+    const listingLink = `${storePublicUrl}&listing=${encodeURIComponent(item.id)}`;
+    const priceLabel = formatSdg(item.priceSdg, lang);
+    const condLabel =
+      item.condition === 'new'
+        ? lang === 'ar'
+          ? item.sealedBox
+            ? 'جديد (مغلف)'
+            : 'جديد'
+          : item.sealedBox
+            ? 'New (Sealed)'
+            : 'New'
+        : lang === 'ar'
+          ? `مستعمل${item.batteryHealthPct ? ` · بطارية ${item.batteryHealthPct}%` : ''}`
+          : `Used${item.batteryHealthPct ? ` · Battery ${item.batteryHealthPct}%` : ''}`;
+    const specs = `${item.storageGb >= 1024 ? `${item.storageGb / 1024}TB` : `${item.storageGb}GB`}${item.ramGb ? ` / ${item.ramGb}GB RAM` : ''}`;
+    const extras: string[] = [];
+    if (item.warrantyMonths && item.warrantyMonths > 0) {
+      extras.push(lang === 'ar' ? `ضمان ${item.warrantyMonths} شهر` : `${item.warrantyMonths}m warranty`);
+    }
+    if (item.acceptsTradeIn) {
+      extras.push(lang === 'ar' ? 'يقبل الاستبدال' : 'Trade-in accepted');
+    }
+    const lines =
+      lang === 'ar'
+        ? [
+            `📱 *${item.brand} ${item.model}*`,
+            `💾 ${specs} · ${condLabel}`,
+            `💰 السعر: *${priceLabel}*`,
+            ...(extras.length ? [`✅ ${extras.join(' · ')}`] : []),
+            `🏪 متوفر الآن لدى *${storeName}*`,
+            `🔗 ${listingLink}`,
+          ]
+        : [
+            `📱 *${item.brand} ${item.model}*`,
+            `💾 ${specs} · ${condLabel}`,
+            `💰 Price: *${priceLabel}*`,
+            ...(extras.length ? [`✅ ${extras.join(' · ')}`] : []),
+            `🏪 Available now at *${storeName}*`,
+            `🔗 ${listingLink}`,
+          ];
+    const message = lines.join('\n');
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(message).catch(() => {});
+    }
+    pushToast('success', {
+      ar: 'تم تجهيز رسالة العرض على واتساب ونسخها للحافظة.',
+      en: 'WhatsApp product pitch opened and copied to clipboard.',
+    });
   };
 
   const handleToggleListingStatus = async (item: Listing) => {
@@ -1263,17 +1328,33 @@ export function MerchantPortal() {
           )}
 
           {section === 'create_listing' && (
-            <MerchantListingWizard
-              onComplete={() => setSection('inventory')}
-              onGoToVerification={() => setSection('verification')}
-            />
+            <Suspense
+              fallback={
+                <div className="bg-white border border-slate-200 rounded-2xl p-6">
+                  <TableRowsSkeleton rows={4} />
+                </div>
+              }
+            >
+              <MerchantListingWizard
+                onComplete={() => setSection('inventory')}
+                onGoToVerification={() => setSection('verification')}
+              />
+            </Suspense>
           )}
 
           {section === 'inbox' && (
-            <MerchantInboxPanel
-              initialThreadKey={pendingInboxThreadKey}
-              onInitialThreadConsumed={() => setPendingInboxThreadKey(null)}
-            />
+            <Suspense
+              fallback={
+                <div className="bg-white border border-slate-200 rounded-2xl p-6">
+                  <TableRowsSkeleton rows={4} />
+                </div>
+              }
+            >
+              <MerchantInboxPanel
+                initialThreadKey={pendingInboxThreadKey}
+                onInitialThreadConsumed={() => setPendingInboxThreadKey(null)}
+              />
+            </Suspense>
           )}
 
           {/* DEDICATED SPONSORED ADS WORKSPACE */}
@@ -2587,6 +2668,15 @@ export function MerchantPortal() {
                                       </button>
                                       <button
                                         type="button"
+                                        onClick={() => handleShareListingWhatsApp(item)}
+                                        title={lang === 'ar' ? 'مشاركة الهاتف على واتساب' : 'Share phone on WhatsApp'}
+                                        aria-label={lang === 'ar' ? 'مشاركة الهاتف على واتساب' : 'Share phone on WhatsApp'}
+                                        className="h-8 w-8 rounded-lg border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 inline-flex items-center justify-center"
+                                      >
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
                                         disabled={duplicatingId === item.id}
                                         onClick={() => handleDuplicateListing(item)}
                                         title={lang === 'ar' ? 'نسخ الإعلان' : 'Duplicate Listing'}
@@ -2741,6 +2831,14 @@ export function MerchantPortal() {
                                 className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700"
                               >
                                 {lang === 'ar' ? 'تعديل' : 'Edit'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleShareListingWhatsApp(item)}
+                                aria-label={lang === 'ar' ? 'مشاركة الهاتف على واتساب' : 'Share phone on WhatsApp'}
+                                className="h-9 w-9 rounded-lg border border-emerald-200 bg-emerald-50/70 text-emerald-700 hover:bg-emerald-100 inline-flex items-center justify-center"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -3802,19 +3900,23 @@ export function MerchantPortal() {
       />
       {/* Full Listing Edit Modal */}
       {fullEditListing && (
-        <MerchantListingEditModal
-          listing={fullEditListing}
-          onClose={() => setFullEditListing(null)}
-        />
+        <Suspense fallback={null}>
+          <MerchantListingEditModal
+            listing={fullEditListing}
+            onClose={() => setFullEditListing(null)}
+          />
+        </Suspense>
       )}
 
       {/* Self-Serve Sponsored Ad Request Modal */}
       {adRequestOpen && (
-        <MerchantAdRequestModal
-          storeListings={storeListings}
-          defaultCity={activeMerchantStore.city}
-          onClose={() => setAdRequestOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <MerchantAdRequestModal
+            storeListings={storeListings}
+            defaultCity={activeMerchantStore.city}
+            onClose={() => setAdRequestOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Global Quick-Jump Command Palette (Ctrl+K) */}
@@ -3878,20 +3980,24 @@ export function MerchantPortal() {
           </button>
         </nav>
       )}
-      <MerchantPriceListModal
-        open={priceListOpen}
-        lang={lang}
-        store={activeMerchantStore}
-        listings={storeListings}
-        storePublicUrl={storePublicUrl}
-        onClose={() => setPriceListOpen(false)}
-        onCopied={() =>
-          pushToast('success', {
-            ar: 'تم نسخ قائمة أسعار اليوم! الصقها مباشرة في حالة أو مجموعات واتساب.',
-            en: "Today's price list copied! Paste directly into WhatsApp Status or groups.",
-          })
-        }
-      />
+      {priceListOpen && (
+        <Suspense fallback={null}>
+          <MerchantPriceListModal
+            open={priceListOpen}
+            lang={lang}
+            store={activeMerchantStore}
+            listings={storeListings}
+            storePublicUrl={storePublicUrl}
+            onClose={() => setPriceListOpen(false)}
+            onCopied={() =>
+              pushToast('success', {
+                ar: 'تم نسخ قائمة أسعار اليوم! الصقها مباشرة في حالة أو مجموعات واتساب.',
+                en: "Today's price list copied! Paste directly into WhatsApp Status or groups.",
+              })
+            }
+          />
+        </Suspense>
+      )}
 
       <ServerConnectionModal
         open={serverModalOpen}

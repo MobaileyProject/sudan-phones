@@ -4,7 +4,16 @@
  * (for HTTP/WebView environments without crypto.subtle), and 3-step signed uploads.
  */
 
+import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
+
+function isNativeCapacitor(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 
 const BUILD_API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const SERVER_OVERRIDE_KEY = 'sp_server_url_override_v1';
@@ -121,8 +130,14 @@ function writeLocalStorage(key: string, value: string | null) {
   }
 }
 
-// Hydrate synchronous memory mirror immediately from localStorage
-memorySessionToken = readLocalStorage(SESSION_TOKEN_KEY);
+// Hydrate synchronous memory mirror ONLY on native Capacitor builds.
+// On web browsers, rely strictly on HttpOnly session cookies and purge any legacy localStorage token.
+if (isNativeCapacitor()) {
+  memorySessionToken = readLocalStorage(SESSION_TOKEN_KEY);
+} else {
+  memorySessionToken = '';
+  writeLocalStorage(SESSION_TOKEN_KEY, null);
+}
 
 /** Load persisted session token & auth snapshot from native Android SharedPreferences if localStorage was cleared. */
 export async function initSessionStorage(): Promise<void> {
@@ -130,12 +145,14 @@ export async function initSessionStorage(): Promise<void> {
   if (storageInitPromise) return storageInitPromise;
   storageInitPromise = (async () => {
     try {
-      const { value: nativeToken } = await Preferences.get({ key: SESSION_TOKEN_KEY });
-      if (nativeToken && !memorySessionToken) {
-        memorySessionToken = nativeToken;
-        writeLocalStorage(SESSION_TOKEN_KEY, nativeToken);
-      } else if (memorySessionToken && !nativeToken) {
-        await Preferences.set({ key: SESSION_TOKEN_KEY, value: memorySessionToken });
+      if (isNativeCapacitor()) {
+        const { value: nativeToken } = await Preferences.get({ key: SESSION_TOKEN_KEY });
+        if (nativeToken && !memorySessionToken) {
+          memorySessionToken = nativeToken;
+          writeLocalStorage(SESSION_TOKEN_KEY, nativeToken);
+        } else if (memorySessionToken && !nativeToken) {
+          await Preferences.set({ key: SESSION_TOKEN_KEY, value: memorySessionToken });
+        }
       }
       const { value: nativeAuth } = await Preferences.get({ key: CACHED_AUTH_KEY });
       if (nativeAuth && !readLocalStorage(CACHED_AUTH_KEY)) {
@@ -158,10 +175,12 @@ export async function initSessionStorage(): Promise<void> {
 }
 
 export function hasStoredSessionToken(): boolean {
+  if (!isNativeCapacitor()) return false;
   return Boolean(memorySessionToken || readLocalStorage(SESSION_TOKEN_KEY));
 }
 
 function getStoredSessionToken(): string {
+  if (!isNativeCapacitor()) return '';
   if (memorySessionToken) return memorySessionToken;
   const fromLs = readLocalStorage(SESSION_TOKEN_KEY);
   if (fromLs) memorySessionToken = fromLs;
@@ -169,6 +188,11 @@ function getStoredSessionToken(): string {
 }
 
 function setStoredSessionToken(token: string | null) {
+  if (!isNativeCapacitor()) {
+    memorySessionToken = '';
+    writeLocalStorage(SESSION_TOKEN_KEY, null);
+    return;
+  }
   memorySessionToken = token || '';
   writeLocalStorage(SESSION_TOKEN_KEY, token);
   if (token) {
@@ -408,6 +432,7 @@ function getChatVisitorId(): string {
 export async function ensureCsrf(): Promise<ApiSession> {
   await initSessionStorage();
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (isNativeCapacitor()) headers['X-Client-Platform'] = 'capacitor';
   const sessionToken = getStoredSessionToken();
   if (sessionToken) headers['X-Session-Token'] = sessionToken;
   const res = await fetch(`${getEffectiveApiBase()}/api/v1/auth/session`, {
@@ -457,6 +482,9 @@ export async function apiRequest<T = any>(
     'Accept-Language': options.lang || 'ar',
     'X-Chat-Visitor-Id': getChatVisitorId(),
   };
+  if (isNativeCapacitor()) {
+    headers['X-Client-Platform'] = 'capacitor';
+  }
   const sessionToken = getStoredSessionToken();
   if (sessionToken) {
     headers['X-Session-Token'] = sessionToken;
