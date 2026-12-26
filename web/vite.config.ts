@@ -7,12 +7,24 @@ import { defineConfig } from 'vite';
 const VITE_BUNDLED_IMAGES = new Set([
   'forest_phones_hero_bg_1795363834985.jpg',
   'discounts_offers_banner_1795623949855.jpg',
+  'merchant_welcome_hero.jpg',
+  'merchant_verification_shield.jpg',
+  'merchant_ads_showcase.jpg',
+  'admin_governance_hero.svg',
 ]);
 
 export default defineConfig(() => {
   const rootDir = import.meta.dirname;
+  const googleServicesPath = path.resolve(rootDir, 'android/app/google-services.json');
+  const hasFirebaseAndroidConfig =
+    fs.existsSync(googleServicesPath) && fs.statSync(googleServicesPath).size > 2;
   return {
     base: process.env.VITE_BASE_PATH || './',
+    define: {
+      __MOBIELY_HAS_FIREBASE__: JSON.stringify(
+        process.env.VITE_ENABLE_FCM_PUSH === 'true' || hasFirebaseAndroidConfig
+      ),
+    },
     plugins: [
       react(),
       tailwindcss(),

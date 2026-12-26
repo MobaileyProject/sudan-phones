@@ -29,6 +29,7 @@ import {
   Navigation,
   Phone,
   Search,
+  Server,
   Share2,
   ShieldCheck,
   Store as StoreIcon,
@@ -38,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandId, Listing, Store } from '../../types';
+import { ServerConnectionModal } from '../../components/ServerConnectionModal';
 import {
   formatCity,
   formatCondition,
@@ -327,18 +329,18 @@ export function CustomerListingDetails({
                   <button
                     type="button"
                     onClick={() => setPhotoIdx((i) => (i - 1 + listing.photos.length) % listing.photos.length)}
-                    aria-label="Previous photo"
-                    className="clay-pill clay-focus-ring absolute start-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-[#172B20] flex items-center justify-center"
+                    aria-label={lang === 'ar' ? 'الصورة السابقة' : 'Previous photo'}
+                    className="clay-pill clay-focus-ring absolute start-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full text-[#172B20] flex items-center justify-center"
                   >
-                    {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+                    {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
                   </button>
                   <button
                     type="button"
                     onClick={() => setPhotoIdx((i) => (i + 1) % listing.photos.length)}
-                    aria-label="Next photo"
-                    className="clay-pill clay-focus-ring absolute end-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-[#172B20] flex items-center justify-center"
+                    aria-label={lang === 'ar' ? 'الصورة التالية' : 'Next photo'}
+                    className="clay-pill clay-focus-ring absolute end-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full text-[#172B20] flex items-center justify-center"
                   >
-                    {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                   </button>
                 </div>
               )}
@@ -1928,6 +1930,7 @@ export function CustomerAccountSettings({
 
   const [nameInput, setNameInput] = useState(user?.name || '');
   const [phoneInput, setPhoneInput] = useState(safeUserPhone);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
 
   useEffect(() => {
     setNameInput(user?.name || me?.name || '');
@@ -2041,6 +2044,36 @@ export function CustomerAccountSettings({
             )}
           </div>
         )}
+
+        {/* Server Connection Switcher (Public Tunnel / LAN / Custom) */}
+        <div className="clay-card rounded-[26px] p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-[14px] bg-[#0F6B5D]/12 text-[#0F6B5D] flex items-center justify-center shrink-0">
+              <Server className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-[#172B20]">
+                {lang === 'ar' ? 'إعدادات اتصال الخادم' : 'Server Connection'}
+              </p>
+              <p className="text-[11px] text-[#566E61] truncate">
+                {lang === 'ar' ? 'اختبار أو تبديل رابط الخادم العام / المحلي' : 'Test or switch public/local server URL'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setServerModalOpen(true)}
+            className="h-9 px-3.5 rounded-full border border-[#0F6B5D]/30 bg-white text-[#0F6B5D] text-xs font-bold shrink-0"
+          >
+            {lang === 'ar' ? 'تعديل' : 'Configure'}
+          </button>
+        </div>
+
+        <ServerConnectionModal
+          open={serverModalOpen}
+          lang={lang}
+          onClose={() => setServerModalOpen(false)}
+        />
 
         {/* Store Owner -> Direct Access to Merchant Portal */}
         {(session.merchant || session.role === 'merchant') && (

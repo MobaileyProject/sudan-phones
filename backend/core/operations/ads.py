@@ -58,6 +58,16 @@ def _ad_data(ad):
     }
 
 
+def _public_ad_data(ad):
+    """Strip confidential commercial/payment fields from unauthenticated ad responses."""
+    data = _ad_data(ad)
+    data["paid_amount_sdg"] = 0.0
+    data["payment_status"] = "paid"
+    data["payment_ref"] = ""
+    data["daily_stats"] = []
+    return data
+
+
 MAX_ACTIVE_APP_OPEN_ADS = 2
 
 
@@ -65,7 +75,6 @@ def list_active_ads(city="all"):
     today = timezone.localdate()
     qs = (
         SponsoredAd.objects.select_related("store")
-        .prefetch_related("daily_stats")
         .filter(status="active", starts_at__lte=today, ends_at__gte=today)
     )
     clean_city = (city or "all").strip()
@@ -79,27 +88,36 @@ def list_active_ads(city="all"):
         )
     else:
         ads = list(qs.order_by("-priority", "-pk"))
-    return [_ad_data(a) for a in ads[:MAX_ACTIVE_APP_OPEN_ADS]]
+    return [_public_ad_data(a) for a in ads[:MAX_ACTIVE_APP_OPEN_ADS]]
 
 
 @transaction.atomic
 def record_ad_impression(ad_id):
-    ad = SponsoredAd.objects.select_for_update().filter(pk=ad_id).first()
+    today = timezone.localdate()
+    ad = (
+        SponsoredAd.objects.select_for_update()
+        .filter(pk=ad_id, status="active", starts_at__lte=today, ends_at__gte=today)
+        .first()
+    )
     require(ad is not None, "NOT_FOUND", 404)
     ad.impressions += 1
     ad.save(update_fields=["impressions"])
-    today = timezone.localdate()
     stat, _ = SponsoredAdDailyStat.objects.get_or_create(ad=ad, day=today)
     SponsoredAdDailyStat.objects.filter(pk=stat.pk).update(
         impressions=F("impressions") + 1
     )
     ad.refresh_from_db()
-    return _ad_data(ad)
+    return _public_ad_data(ad)
 
 
 @transaction.atomic
 def record_ad_click(ad_id, data):
-    ad = SponsoredAd.objects.select_for_update().filter(pk=ad_id).first()
+    today = timezone.localdate()
+    ad = (
+        SponsoredAd.objects.select_for_update()
+        .filter(pk=ad_id, status="active", starts_at__lte=today, ends_at__gte=today)
+        .first()
+    )
     require(ad is not None, "NOT_FOUND", 404)
     ad.clicks += 1
     ad.last_clicked_at = timezone.now()
@@ -115,11 +133,10 @@ def record_ad_click(ad_id, data):
             "timed_clicks",
         ]
     )
-    today = timezone.localdate()
     stat, _ = SponsoredAdDailyStat.objects.get_or_create(ad=ad, day=today)
     SponsoredAdDailyStat.objects.filter(pk=stat.pk).update(clicks=F("clicks") + 1)
     ad.refresh_from_db()
-    return _ad_data(ad)
+    return _public_ad_data(ad)
 
 
 def list_merchant_ads(actor):
@@ -267,6 +284,10 @@ def update_admin_ad(actor, ad_id, data, actor_ip=None):
     require_admin(actor, "moderate_listings")
     ad = SponsoredAd.objects.select_for_update().select_related("store").filter(pk=ad_id).first()
     require(ad is not None, "NOT_FOUND", 404)
+    previous_status = ad.status
+    if data.get("status") == "active" and previous_status != "active":
+        active_count = SponsoredAd.objects.filter(status="active").exclude(pk=ad.pk).count()
+        require(active_count < MAX_ACTIVE_APP_OPEN_ADS, "MAX_ACTIVE_ADS_REACHED", 409)
     if "store_id" in data:
         store = Store.objects.filter(pk=data["store_id"]).first()
         require(store is not None, "INVALID_STORE", 400)
@@ -294,9 +315,6 @@ def update_admin_ad(actor, ad_id, data, actor_ip=None):
         if field in data:
             val = data[field]
             setattr(ad, field, val.strip() if isinstance(val, str) else val)
-    if data.get("status") == "active" and ad.status != "active":
-        active_count = SponsoredAd.objects.filter(status="active").exclude(pk=ad.pk).count()
-        require(active_count < MAX_ACTIVE_APP_OPEN_ADS, "MAX_ACTIVE_ADS_REACHED", 409)
     if "starts_at" in data:
         ad.starts_at = _parse_date(data["starts_at"], ad.starts_at)
     if "ends_at" in data:

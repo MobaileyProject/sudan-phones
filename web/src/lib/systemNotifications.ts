@@ -4,6 +4,16 @@ import { PushNotifications } from '@capacitor/push-notifications';
 
 const MESSAGES_CHANNEL_ID = 'mobiely_messages';
 
+declare const __MOBIELY_HAS_FIREBASE__: boolean | undefined;
+
+function isFirebasePushConfigured(): boolean {
+  try {
+    return typeof __MOBIELY_HAS_FIREBASE__ !== 'undefined' && __MOBIELY_HAS_FIREBASE__ === true;
+  } catch {
+    return false;
+  }
+}
+
 let initialized = false;
 let permissionGranted = false;
 let pushRegistered = false;
@@ -39,17 +49,21 @@ export async function initSystemNotifications(): Promise<boolean> {
       // Ignore if channel already exists or unsupported
     }
 
-    try {
-      await PushNotifications.createChannel({
-        id: MESSAGES_CHANNEL_ID,
-        name: 'Messages',
-        description: 'New chat message alerts from Mobiely',
-        importance: 5,
-        visibility: 1,
-        vibration: true,
-      });
-    } catch {
-      // Ignore if channel already exists
+    const firebaseEnabled = isFirebasePushConfigured();
+
+    if (firebaseEnabled) {
+      try {
+        await PushNotifications.createChannel({
+          id: MESSAGES_CHANNEL_ID,
+          name: 'Messages',
+          description: 'New chat message alerts from Mobiely',
+          importance: 5,
+          visibility: 1,
+          vibration: true,
+        });
+      } catch {
+        // Ignore if channel already exists
+      }
     }
 
     try {
@@ -57,6 +71,12 @@ export async function initSystemNotifications(): Promise<boolean> {
       if (localStatus.display !== 'granted') {
         localStatus = await LocalNotifications.requestPermissions();
       }
+      if (!firebaseEnabled) {
+        permissionGranted = localStatus.display === 'granted';
+        pushRegistered = true;
+        return permissionGranted;
+      }
+
       let pushStatus = await PushNotifications.checkPermissions();
       if (pushStatus.receive !== 'granted') {
         pushStatus = await PushNotifications.requestPermissions();
@@ -208,29 +228,31 @@ export function listenSystemNotificationTaps(
       })
       .catch(() => {});
 
-    PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
-      const data = (event?.notification?.data || {}) as {
-        threadKey?: string;
-        storeId?: string;
-      };
-      onTap({
-        threadKey: data.threadKey || undefined,
-        storeId: data.storeId || undefined,
-      });
-    })
-      .then((h) => {
-        pushActionHandle = h;
-      })
-      .catch(() => {});
-
-    if (onForegroundPush) {
-      PushNotifications.addListener('pushNotificationReceived', () => {
-        onForegroundPush();
+    if (isFirebasePushConfigured()) {
+      PushNotifications.addListener('pushNotificationActionPerformed', (event) => {
+        const data = (event?.notification?.data || {}) as {
+          threadKey?: string;
+          storeId?: string;
+        };
+        onTap({
+          threadKey: data.threadKey || undefined,
+          storeId: data.storeId || undefined,
+        });
       })
         .then((h) => {
-          pushRecvHandle = h;
+          pushActionHandle = h;
         })
         .catch(() => {});
+
+      if (onForegroundPush) {
+        PushNotifications.addListener('pushNotificationReceived', () => {
+          onForegroundPush();
+        })
+          .then((h) => {
+            pushRecvHandle = h;
+          })
+          .catch(() => {});
+      }
     }
   }
 

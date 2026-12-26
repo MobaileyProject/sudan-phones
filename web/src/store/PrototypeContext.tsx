@@ -271,13 +271,15 @@ interface PrototypeContextValue {
       usedAvailability?: UsedAvailability;
       publicationStatus?: Listing['publicationStatus'];
       statusReason?: BilingualText;
+      usdPrice?: number | null;
+      acceptsTradeIn?: boolean;
     },
-    actorName: BilingualText
-  ) => void;
-  fixAndRepublishListing: (listingId: string) => void;
+    actorName?: BilingualText
+  ) => Promise<void>;
+  fixAndRepublishListing: (listingId: string) => Promise<void>;
   recordContactClick: (listingId: string, storeId: string) => void;
 
-  updateStoreProfile: (storeId: string, patch: Partial<Store>) => void;
+  updateStoreProfile: (storeId: string, patch: Partial<Store>) => Promise<boolean>;
   requestStoreReverification: (storeId: string, note: BilingualText) => void;
   addStoreStaff: (storeId: string, member: Omit<StoreStaffMember, 'id' | 'addedAt' | 'active'>) => void;
   removeStoreStaff: (storeId: string, staffId: string) => void;
@@ -1572,15 +1574,26 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         usedAvailability?: UsedAvailability;
         publicationStatus?: Listing['publicationStatus'];
         statusReason?: BilingualText;
+        usdPrice?: number | null;
+        acceptsTradeIn?: boolean;
       }
     ) => {
       const current = allListings.find((l) => l.id === listingId) as any;
       if (!current) return;
       let version = current._version || 1;
       try {
+        if (updates.usdPrice !== undefined || updates.acceptsTradeIn !== undefined) {
+          const editPayload: Record<string, unknown> = { version };
+          if (updates.usdPrice !== undefined) editPayload.usd_price = updates.usdPrice;
+          if (updates.acceptsTradeIn !== undefined) {
+            editPayload.accepts_trade_in = updates.acceptsTradeIn;
+          }
+          const editRes: any = await api.editListing(listingId, editPayload);
+          if (editRes?.data?.version) version = editRes.data.version;
+        }
         if (updates.priceSdg !== undefined && updates.priceSdg !== current.priceSdg) {
-          const res = await api.updateListingPrice(listingId, version, updates.priceSdg);
-          version = res.data.version;
+          const res: any = await api.updateListingPrice(listingId, version, updates.priceSdg);
+          if (res?.data?.version) version = res.data.version;
         }
         if (updates.stockQty !== undefined || updates.usedAvailability !== undefined) {
           const qty =
@@ -1595,6 +1608,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         pushToast('success', { ar: 'تم حفظ تحديث السعر والمخزون على الخادم.', en: 'Price & stock saved to server.' });
       } catch (err: any) {
         pushToast('error', { ar: err?.message || 'فشل الحفظ', en: err?.message || 'Save failed' });
+        throw err;
       }
     },
     [allListings, refreshMerchantData, refreshPublicData, pushToast]
@@ -1603,6 +1617,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const updateStoreProfile = useCallback(
     (_storeId: string, patch: Partial<Store>) => {
       const body: Record<string, unknown> = {};
+      if (patch.city) body.city = patch.city;
       if (patch.openingHours) body.opening_hours = patch.openingHours.ar || patch.openingHours.en;
       if (patch.address) body.address = patch.address.ar || patch.address.en;
       if (patch.description) body.description = patch.description.ar || patch.description.en;
@@ -1611,14 +1626,17 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
       if (patch.latitude !== undefined) body.latitude = patch.latitude;
       if (patch.longitude !== undefined) body.longitude = patch.longitude;
       if (patch.acceptsTradeIn !== undefined) body.accepts_trade_in = patch.acceptsTradeIn;
-      api
+      return api
         .updateStoreSettings(body)
-        .then(() => {
-          refreshMerchantData();
-          refreshPublicData();
+        .then(async () => {
+          await Promise.all([refreshMerchantData(), refreshPublicData()]);
           pushToast('success', { ar: 'تم حفظ إعدادات المتجر.', en: 'Store settings saved.' });
+          return true;
         })
-        .catch((err: ApiError) => pushToast('error', { ar: err.message, en: err.message }));
+        .catch((err: ApiError) => {
+          pushToast('error', { ar: err.message, en: err.message });
+          return false;
+        });
     },
     [refreshMerchantData, refreshPublicData, pushToast]
   );
@@ -1814,6 +1832,23 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
     [dualApprovals, refreshAdminData, refreshPublicData, pushToast]
   );
 
+  const normalizeAdminPermsForBackend = useCallback((perms: string[]) => {
+    const map: Record<string, string> = {
+      review_stores: 'verify_stores',
+      verify_stores: 'verify_stores',
+      moderate_listings: 'moderate_listings',
+      view_audit_logs: 'view_audit',
+      view_audit: 'view_audit',
+      view_metrics: 'view_metrics',
+    };
+    const allowed = new Set<string>();
+    perms.forEach((p) => {
+      const mapped = map[p];
+      if (mapped) allowed.add(mapped);
+    });
+    return Array.from(allowed);
+  }, []);
+
   const saveAdminRole = useCallback(
     (role: AdminRole) => {
       const raw = role as any;
@@ -1822,9 +1857,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
           ...(Number(role.id) ? { id: Number(role.id), version: raw._version || 1 } : {}),
           name: role.name.en || role.name.ar,
           description: role.description.en || role.description.ar,
-          permissions: role.permissions.filter((p) =>
-            ['verify_stores', 'moderate_listings', 'view_audit', 'view_metrics'].includes(p)
-          ),
+          permissions: normalizeAdminPermsForBackend(role.permissions),
         })
         .then(() => {
           refreshAdminData();
@@ -1832,7 +1865,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         })
         .catch((err: ApiError) => pushToast('error', { ar: err.message, en: err.message }));
     },
-    [refreshAdminData, pushToast]
+    [normalizeAdminPermsForBackend, refreshAdminData, pushToast]
   );
 
   const assignAdminRole = useCallback(
@@ -1854,9 +1887,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
           version: targetRole._version || 1,
           name: targetRole.name.en || targetRole.name.ar,
           description: targetRole.description.en || targetRole.description.ar,
-          permissions: targetRole.permissions.filter((p: string) =>
-            ['verify_stores', 'moderate_listings', 'view_audit', 'view_metrics'].includes(p)
-          ),
+          permissions: normalizeAdminPermsForBackend(targetRole.permissions),
           user_ids: nextUsers,
         })
         .then(() => {
@@ -1865,7 +1896,7 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
         })
         .catch((err: ApiError) => pushToast('error', { ar: err.message, en: err.message }));
     },
-    [adminRoles, refreshAdminData, pushToast]
+    [adminRoles, normalizeAdminPermsForBackend, refreshAdminData, pushToast]
   );
 
   const registerOrUpdateStore = useCallback(
@@ -1889,9 +1920,23 @@ export function PrototypeProvider({ children }: { children: React.ReactNode }) {
   const updateStoreDocuments = useCallback(() => {}, []);
   const submitStoreResubmission = useCallback(() => {}, []);
   const createOrPublishListing = useCallback(() => '0', []);
-  const fixAndRepublishListing = useCallback(() => {
-    refreshMerchantData();
-  }, [refreshMerchantData]);
+  const fixAndRepublishListing = useCallback(
+    async (listingId?: string) => {
+      if (listingId) {
+        try {
+          await toggleListingStatus(listingId, 'published');
+          return;
+        } catch (err: any) {
+          pushToast('error', {
+            ar: err?.message || 'يتطلب الإعلان مراجعة الإدارة أو تحديث البيانات أولاً.',
+            en: err?.message || 'Listing requires editing or admin clearance before republishing.',
+          });
+        }
+      }
+      await refreshMerchantData();
+    },
+    [toggleListingStatus, pushToast, refreshMerchantData]
+  );
   const createDualApprovalRequest = useCallback(
     (req: Omit<DualApprovalRequest, 'id' | 'createdAt' | 'requesterId' | 'requesterName' | 'status'>) => {
       if (req.actionType === 'suspend_store') {

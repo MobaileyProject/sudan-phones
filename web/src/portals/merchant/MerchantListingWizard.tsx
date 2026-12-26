@@ -21,6 +21,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Zap,
 } from 'lucide-react';
 import { DeviceCondition, UsedChecklist, UsedGrade } from '../../types';
 import { formatSdg } from '../../i18n/translations';
@@ -66,6 +67,39 @@ const WIZARD_STEPS: { id: WizardStepId; ar: string; en: string }[] = [
   { id: 'pricing', ar: 'السعر والتفاصيل', en: 'Price & Details' },
   { id: 'photos', ar: 'الصور والنشر', en: 'Photos & Publish' },
 ];
+
+const RECENT_MODELS_KEY = 'sp_merchant_recent_models_v1';
+
+interface RecentModelShortcut {
+  modelId: number;
+  modelName: string;
+  brandId: number;
+  brandName: string;
+  brandNameAr?: string;
+  condition: DeviceCondition;
+}
+
+function loadRecentModels(): RecentModelShortcut[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_MODELS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentModel(entry: RecentModelShortcut): RecentModelShortcut[] {
+  const prev = loadRecentModels().filter((r) => r.modelId !== entry.modelId);
+  const next = [entry, ...prev].slice(0, 6);
+  try {
+    window.localStorage.setItem(RECENT_MODELS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
 
 const STORAGE_PRESETS = [32, 64, 128, 256, 512, 1024];
 const RAM_PRESETS = [2, 3, 4, 6, 8, 12, 16, 24];
@@ -146,6 +180,11 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
 
   const [step, setStep] = useState<WizardStepId>('condition');
   const [condition, setCondition] = useState<DeviceCondition | null>(null);
+  const [expressCondition, setExpressCondition] = useState<DeviceCondition>('new');
+  const [expressQuery, setExpressQuery] = useState('');
+  const [expressResults, setExpressResults] = useState<ApiCatalogModel[]>([]);
+  const [expressSearching, setExpressSearching] = useState(false);
+  const [recentModels, setRecentModels] = useState<RecentModelShortcut[]>(() => loadRecentModels());
 
   // Live Catalog State (Brands -> Models -> Grouped Variants -> Custom Specs + Free Color)
   const [brands, setBrands] = useState<ApiBrand[]>([]);
@@ -207,6 +246,70 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
     setValidationError('');
     setStep(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Express global search across all brands right from Step 1
+  useEffect(() => {
+    const q = expressQuery.trim();
+    if (q.length < 2) {
+      setExpressResults([]);
+      setExpressSearching(false);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setExpressSearching(true);
+      api
+        .getCatalogModels({ q, limit: 8 })
+        .then((res) => {
+          if (active) setExpressResults(res.data || []);
+        })
+        .catch(() => {
+          if (active) setExpressResults([]);
+        })
+        .finally(() => {
+          if (active) setExpressSearching(false);
+        });
+    }, 220);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [expressQuery]);
+
+  const handleExpressPickModel = (model: ApiCatalogModel, targetCondition: DeviceCondition) => {
+    const matchedBrand =
+      brands.find((b) => b.id === model.brand_id) || {
+        id: model.brand_id,
+        name: model.name.split(' ')[0] || 'Brand',
+      };
+    setCondition(targetCondition);
+    setSelectedBrand(matchedBrand);
+    setSelectedModel(model);
+    setSelectedVariantId(null);
+    setShowCustomSpecs(false);
+    setExpressQuery('');
+    setExpressResults([]);
+    goToStep('specs');
+  };
+
+  const handlePickRecentShortcut = async (shortcut: RecentModelShortcut) => {
+    setCondition(shortcut.condition);
+    const matchedBrand =
+      brands.find((b) => b.id === shortcut.brandId) || {
+        id: shortcut.brandId,
+        name: shortcut.brandName,
+        name_ar: shortcut.brandNameAr,
+      };
+    setSelectedBrand(matchedBrand);
+    setSelectedModel({
+      id: shortcut.modelId,
+      brand_id: shortcut.brandId,
+      name: shortcut.modelName,
+    });
+    setSelectedVariantId(null);
+    setShowCustomSpecs(false);
+    goToStep('specs');
   };
 
   // 1. Load all brands from live DB catalog
@@ -488,8 +591,7 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
 
   const donePhotos = photos.filter((p) => p.state === 'done' && p.assetId);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitListing = async (addAnotherVariant: boolean) => {
     if (!condition || !selectedModel) {
       setValidationError(
         lang === 'ar' ? 'يرجى إكمال اختيار الهاتف أولاً.' : 'Please complete device selection first.'
@@ -588,12 +690,35 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
 
       await api.createListing(payload, idempotencyKeyRef.current);
       idempotencyKeyRef.current = newUuid();
+      if (selectedModel && condition) {
+        setRecentModels(
+          saveRecentModel({
+            modelId: selectedModel.id,
+            modelName: selectedModel.name,
+            brandId: selectedBrand?.id || selectedModel.brand_id,
+            brandName: selectedBrand?.name || '',
+            brandNameAr: selectedBrand?.name_ar,
+            condition,
+          })
+        );
+      }
       await Promise.all([refreshMerchantData(), refreshPublicData()]);
-      pushToast('success', {
-        ar: 'تم نشر الإعلان وحفظه بنجاح.',
-        en: 'Listing published and saved.',
-      });
-      onComplete();
+      if (addAnotherVariant) {
+        setPhotos([]);
+        setColor('');
+        setSelectedVariantId(null);
+        pushToast('success', {
+          ar: 'تم النشر! اختر السعة أو اللون التالي لإضافة نسخة أخرى بسرعة.',
+          en: 'Published! Pick the next storage or color to add another variant.',
+        });
+        goToStep('specs');
+      } else {
+        pushToast('success', {
+          ar: 'تم نشر الإعلان وحفظه بنجاح.',
+          en: 'Listing published and saved.',
+        });
+        onComplete();
+      }
     } catch (err: any) {
       const msg =
         err?.message || (lang === 'ar' ? 'تعذر حفظ الإعلان.' : 'Failed to create listing.');
@@ -602,6 +727,11 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitListing(false);
   };
 
   const canJumpToStep = (targetIndex: number): boolean => {
@@ -769,9 +899,12 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
             {selectionTrail.map((item, idx) => (
               <React.Fragment key={`${item}-${idx}`}>
                 {idx > 0 && <span aria-hidden="true">·</span>}
-                <span className={idx === selectionTrail.length - 1 ? 'font-semibold text-slate-800' : ''}>
+                <bdi
+                  dir={/[A-Za-z0-9]/.test(item) && !/[\u0600-\u06FF]/.test(item) ? 'ltr' : 'auto'}
+                  className={idx === selectionTrail.length - 1 ? 'font-semibold text-slate-800 tabular-nums' : 'tabular-nums'}
+                >
                   {item}
-                </span>
+                </bdi>
               </React.Fragment>
             ))}
           </div>
@@ -786,22 +919,140 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
       )}
 
       {/* ================================================================
-          PAGE 1: CONDITION (Tap a card -> advances immediately to Brand)
+          PAGE 1: EXPRESS QUICK-FINDER + CONDITION
          ================================================================ */}
       {step === 'condition' && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="space-y-1">
-            <h2 className="text-base font-bold text-slate-900">
-              {lang === 'ar'
-                ? 'ما نوع الهاتف الذي تريد إضافته؟'
-                : 'What type of phone are you adding?'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              {lang === 'ar'
-                ? 'اضغط على الخيار المناسب للانتقال تلقائياً للخطوة التالية.'
-                : 'Tap an option to move directly to the next step.'}
-            </p>
+        <div className="space-y-4">
+          {/* Express Instant Phone Search & Recent Models Shortcut */}
+          <div className="bg-gradient-to-br from-[#ECFDF5] via-white to-[#EEF3F0]/60 border border-emerald-200/80 rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-[#0F6B5D] text-white flex items-center justify-center shrink-0">
+                  <Zap className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    {lang === 'ar' ? 'الإضافة السريعة (اختصر 3 خطوات)' : 'Express Phone Finder (Skip 3 Steps)'}
+                  </h2>
+                  <p className="text-[11px] text-slate-600">
+                    {lang === 'ar'
+                      ? 'ابحث مباشرة عن أي موديل للانتقال فوراً إلى السعة والسعر.'
+                      : 'Type any model name to jump straight to storage & price.'}
+                  </p>
+                </div>
+              </div>
+              <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setExpressCondition('new')}
+                  className={`h-9 px-3.5 rounded-lg transition-colors ${
+                    expressCondition === 'new' ? 'bg-[#0F6B5D] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  {lang === 'ar' ? 'جديد' : 'New'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpressCondition('used')}
+                  className={`h-9 px-3.5 rounded-lg transition-colors ${
+                    expressCondition === 'used' ? 'bg-[#0F6B5D] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  {lang === 'ar' ? 'مستعمل' : 'Used'}
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#0F6B5D] absolute start-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={expressQuery}
+                onChange={(e) => setExpressQuery(e.target.value)}
+                placeholder={
+                  lang === 'ar'
+                    ? 'اكتب اسم الموديل مباشرة: iPhone 15 Pro, S24 Ultra, A55, Redmi Note 13...'
+                    : 'Type model directly: iPhone 15 Pro, S24 Ultra, A55, Redmi Note 13...'
+                }
+                className="w-full h-11 ps-10 pe-10 rounded-xl border border-emerald-200 bg-white text-sm focus:outline-none focus:border-[#0F6B5D] shadow-2xs"
+              />
+              {expressSearching && (
+                <RefreshCw className="w-4 h-4 text-[#0F6B5D] animate-spin absolute end-3.5 top-1/2 -translate-y-1/2" />
+              )}
+            </div>
+
+            {expressResults.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                {expressResults.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => handleExpressPickModel(m, expressCondition)}
+                    className="p-2.5 rounded-xl bg-white border border-slate-200 hover:border-[#0F6B5D] hover:bg-teal-50/40 flex items-center justify-between gap-2 text-start transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p dir="ltr" className="text-xs font-bold text-slate-900 truncate">
+                        {m.name}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        {expressCondition === 'new'
+                          ? lang === 'ar'
+                            ? 'جديد · انتقال مباشر للمواصفات'
+                            : 'New · Jump to Specs'
+                          : lang === 'ar'
+                            ? 'مستعمل · انتقال مباشر للمواصفات'
+                            : 'Used · Jump to Specs'}
+                      </p>
+                    </div>
+                    <CardChevron className="w-4 h-4 text-[#0F6B5D] shrink-0" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {recentModels.length > 0 && (
+              <div className="pt-1 space-y-1.5">
+                <p className="text-[11px] font-bold text-slate-600">
+                  {lang === 'ar' ? 'آخر الهواتف التي أضفتها (نقرة واحدة):' : 'Recently Listed Models (1-Tap):'}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {recentModels.map((rm) => (
+                    <button
+                      key={`${rm.modelId}-${rm.condition}`}
+                      type="button"
+                      onClick={() => handlePickRecentShortcut(rm)}
+                      className="h-8 px-3 rounded-full bg-white border border-emerald-200 hover:border-[#0F6B5D] hover:bg-teal-50 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <span dir="ltr">{rm.modelName}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                        {rm.condition === 'new'
+                          ? lang === 'ar'
+                            ? 'جديد'
+                            : 'New'
+                          : lang === 'ar'
+                            ? 'مستعمل'
+                            : 'Used'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
+
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-5">
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-slate-900">
+                {lang === 'ar'
+                  ? 'أو اختر نوع الهاتف بالخطوات'
+                  : 'Or choose step-by-step by condition'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {lang === 'ar'
+                  ? 'اضغط على الخيار المناسب للانتقال تلقائياً لاختيار الماركة.'
+                  : 'Tap an option to browse by brand.'}
+              </p>
+            </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <button
@@ -857,6 +1108,7 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                 </p>
               </div>
             </button>
+          </div>
           </div>
         </div>
       )}
@@ -1123,7 +1375,13 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <HardDrive className="w-3.5 h-3.5 text-slate-500" />
-                    {lang === 'ar' ? 'المساحة التخزينية (GB) *' : 'Storage Capacity (GB) *'}
+                    {lang === 'ar' ? (
+                      <>
+                        المساحة التخزينية (<bdi dir="ltr">GB</bdi>) *
+                      </>
+                    ) : (
+                      'Storage Capacity (GB) *'
+                    )}
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {STORAGE_PRESETS.map((s) => (
@@ -1137,7 +1395,7 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                             : 'border-slate-200 text-slate-700 hover:border-slate-300'
                         }`}
                       >
-                        {s >= 1024 ? '1TB' : `${s}GB`}
+                        <bdi dir="ltr">{s >= 1024 ? '1TB' : `${s}GB`}</bdi>
                       </button>
                     ))}
                   </div>
@@ -1156,7 +1414,13 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                 <div className="space-y-2">
                   <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
                     <Cpu className="w-3.5 h-3.5 text-slate-500" />
-                    {lang === 'ar' ? 'الذاكرة العشوائية / الرام (GB) *' : 'RAM (GB) *'}
+                    {lang === 'ar' ? (
+                      <>
+                        الذاكرة العشوائية / الرام (<bdi dir="ltr">GB</bdi>) *
+                      </>
+                    ) : (
+                      'RAM (GB) *'
+                    )}
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {RAM_PRESETS.map((r) => (
@@ -1170,7 +1434,7 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                             : 'border-slate-200 text-slate-700 hover:border-slate-300'
                         }`}
                       >
-                        {r}GB
+                        <bdi dir="ltr">{r}GB</bdi>
                       </button>
                     ))}
                   </div>
@@ -1631,9 +1895,9 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                     ? 'مستعمل'
                     : 'Used'}{' '}
                 ·{' '}
-                <span dir="ltr" className="tabular-nums">
+                <bdi dir="ltr" className="tabular-nums">
                   {Number(storageGb) >= 1024 ? `${Number(storageGb) / 1024}TB` : `${storageGb}GB`} / {ramGb}GB RAM
-                </span>
+                </bdi>
                 {color.trim() ? ` · ${color.trim()}` : ''}
                 {Number(priceSdg) > 0 ? ` · ${formatSdg(Number(priceSdg), lang)}` : ''}
               </p>
@@ -1719,34 +1983,51 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                           type="button"
                           onClick={() => removePhoto(p.localId)}
                           className="p-2 text-slate-400 hover:text-red-600"
-                          aria-label="Remove photo"
+                          aria-label={lang === 'ar' ? 'حذف الصورة' : 'Remove photo'}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     ))}
 
-                    <label className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl bg-white border border-slate-300 hover:border-[#0F6B5D] text-xs font-semibold text-slate-800 cursor-pointer">
-                      <Upload className="w-3.5 h-3.5 text-[#0F6B5D]" />
-                      {lang === 'ar' ? 'اختيار صورة من الجهاز' : 'Choose Image'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) handleFileUpload(file, slot.kind);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl bg-white border border-slate-300 hover:border-[#0F6B5D] text-xs font-semibold text-slate-800 cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#0F6B5D]" />
+                        {lang === 'ar' ? 'من المعرض' : 'Gallery'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleFileUpload(file, slot.kind);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <label className="inline-flex items-center gap-2 h-10 px-3.5 rounded-xl bg-teal-50/70 border border-emerald-200 hover:border-[#0F6B5D] text-xs font-semibold text-[#0F6B5D] cursor-pointer">
+                        <Camera className="w-3.5 h-3.5" />
+                        {lang === 'ar' ? 'تصوير بالكاميرا' : 'Camera'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleFileUpload(file, slot.kind);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
                   </div>
                 );
               })}
             </div>
 
-            {/* Final Actions */}
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+            {/* Final Actions (Publish OR Save & Add Another Storage/Color Variant) */}
+            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
               <button
                 type="button"
                 onClick={() => goToStep('pricing')}
@@ -1755,14 +2036,25 @@ function VerifiedListingWizardInner({ onComplete }: { onComplete: () => void }) 
                 <BackArrow className="w-4 h-4" />
                 {lang === 'ar' ? 'السابق' : 'Back'}
               </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="h-11 px-6 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50 whitespace-nowrap"
-              >
-                {submitting && <RefreshCw className="w-4 h-4 animate-spin" />}
-                {lang === 'ar' ? 'نشر الإعلان الآن' : 'Publish Listing'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => submitListing(true)}
+                  className="h-11 px-4 rounded-xl border border-[#0F6B5D] bg-teal-50/60 hover:bg-teal-50 text-[#0F6B5D] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  {lang === 'ar' ? 'نشر وإضافة لون/سعة أخرى' : 'Publish & Add Variant'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="h-11 px-6 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-50 whitespace-nowrap"
+                >
+                  {submitting && <RefreshCw className="w-4 h-4 animate-spin" />}
+                  {lang === 'ar' ? 'نشر الإعلان الآن' : 'Publish Listing'}
+                </button>
+              </div>
             </div>
           </div>
         </form>

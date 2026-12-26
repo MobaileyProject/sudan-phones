@@ -1,0 +1,24 @@
+{
+  "id": "BUG-2026-028",
+  "category": "ui",
+  "severity": "medium",
+  "status": "resolved",
+  "affected_files": [
+    "web/src/store/PrototypeContext.tsx",
+    "web/src/index.css",
+    "web/src/utils/adminFormatting.ts",
+    "web/src/portals/merchant/MerchantPortal.tsx",
+    "web/src/portals/merchant/MerchantOnboarding.tsx",
+    "web/src/portals/admin/AdminPortal.tsx",
+    "web/src/portals/admin/AdminSponsoredAdsPanel.tsx",
+    "web/src/portals/admin/AdminCatalogPanel.tsx"
+  ],
+  "affected_endpoints": [
+    "POST /api/v1/admin/roles",
+    "PATCH /api/v1/stores/me/listings/<id>",
+    "PATCH /api/v1/stores/me/listings/<id>/price"
+  ],
+  "root_cause": "Admin role editor used review_stores/view_audit_logs while PrototypeContext filtered only verify_stores/view_audit (silently dropping permissions); Merchant Quick Edit triggered a 409 version race and swallowed errors; RealStoreMapPicker CSS tokens were scoped only to .auth-theme; AdminSponsoredAdsPanel used raw unbundled /src/assets paths; Admin document zoom cropped portrait IDs with object-cover.",
+  "fix_summary": "Normalized admin permission mapping, unified atomic Quick Edit version flow, defined semantic surface tokens on :root, switched preset ad images to Vite ES imports, upgraded Admin document inspector to object-contain with zoom/rotate/sandboxed PDF, localized signboard doc labels, fixed Needs Fix filter and mobile inventory parity.",
+  "regression_test": "web/package.json::npm run lint && npm run build"
+}

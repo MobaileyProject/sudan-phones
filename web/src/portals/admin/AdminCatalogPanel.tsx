@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, RefreshCw, Search, Smartphone, Trash2, X } from 'lucide-react';
 import { api, ApiBrand, ApiCatalogModel } from '../../api/client';
 import { usePrototype } from '../../store/PrototypeContext';
+import { ConfirmDialog } from '../../components/DesignSystem';
 
 export function AdminCatalogPanel() {
   const { lang, refreshPublicData, pushToast } = usePrototype();
@@ -30,6 +31,7 @@ export function AdminCatalogPanel() {
   const [editChipset, setEditChipset] = useState('');
   const [editBatteryMah, setEditBatteryMah] = useState('');
   const [updatingModel, setUpdatingModel] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ApiCatalogModel | null>(null);
 
   const loadCatalog = async () => {
     setLoading(true);
@@ -219,7 +221,7 @@ export function AdminCatalogPanel() {
           className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-3"
         >
           <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-            <Plus className="w-4 h-4 text-[#0F6B5D]" />
+            <Plus className="w-4 h-4 text-blue-700" />
             {lang === 'ar' ? 'إضافة ماركة جديدة' : 'Add New Brand'}
           </h3>
           <input
@@ -229,14 +231,14 @@ export function AdminCatalogPanel() {
             value={newBrandEn}
             onChange={(e) => setNewBrandEn(e.target.value)}
             placeholder="Honor, Oppo, Google..."
-            className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#0F6B5D]"
+            className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-700"
           />
           <input
             type="text"
             value={newBrandAr}
             onChange={(e) => setNewBrandAr(e.target.value)}
             placeholder={lang === 'ar' ? 'الاسم بالعربية (مثال: هونر)' : 'Arabic name (e.g. هونر)'}
-            className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#0F6B5D]"
+            className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-700"
           />
           <button
             type="submit"
@@ -252,7 +254,7 @@ export function AdminCatalogPanel() {
           className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl p-4 space-y-3"
         >
           <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-            <Smartphone className="w-4 h-4 text-[#0F6B5D]" />
+            <Smartphone className="w-4 h-4 text-blue-700" />
             {lang === 'ar' ? 'إضافة موديل هاتف جديد للكتالوج' : 'Add New Phone Model'}
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -345,7 +347,7 @@ export function AdminCatalogPanel() {
             <button
               type="submit"
               disabled={savingModel}
-              className="h-10 px-5 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold disabled:opacity-50"
+              className="h-10 px-5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold disabled:opacity-50"
             >
               {lang === 'ar' ? 'إضافة الموديل للكتالوج' : 'Add Phone Model'}
             </button>
@@ -426,7 +428,7 @@ export function AdminCatalogPanel() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteModel(m)}
+                        onClick={() => setDeleteTarget(m)}
                         aria-label={`Delete ${m.name}`}
                         className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
                       >
@@ -502,6 +504,26 @@ export function AdminCatalogPanel() {
           </form>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        tone="danger"
+        title={lang === 'ar' ? 'تأكيد حذف الموديل من الكتالوج' : 'Confirm Model Deletion'}
+        description={
+          lang === 'ar'
+            ? `سيتم حذف "${deleteTarget?.name || ''}" من كتالوج الهواتف. لن يتمكن التجار من اختياره في الإعلانات الجديدة.`
+            : `Remove "${deleteTarget?.name || ''}" from the phone catalog? Merchants will no longer be able to select it for new listings.`
+        }
+        confirmLabel={lang === 'ar' ? 'حذف الموديل' : 'Delete Model'}
+        cancelLabel={lang === 'ar' ? 'إلغاء' : 'Cancel'}
+        onConfirm={() => {
+          if (deleteTarget) {
+            handleDeleteModel(deleteTarget);
+            setDeleteTarget(null);
+          }
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

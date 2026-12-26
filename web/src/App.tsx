@@ -1,9 +1,10 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
-import { ArrowLeft, ArrowRight, Globe, Lock, Shield, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, Lock, Server, Shield, Store } from 'lucide-react';
 import { PrototypeProvider, usePrototype } from './store/PrototypeContext';
 import { CustomerApp } from './portals/customer/CustomerApp';
 import { ToastContainer, TopMessageNotificationBanner } from './components/DesignSystem';
+import { ServerConnectionModal } from './components/ServerConnectionModal';
 
 const MerchantPortal = lazy(() =>
   import('./portals/merchant/MerchantPortal').then((m) => ({ default: m.MerchantPortal }))
@@ -65,6 +66,7 @@ function PortalLoginGate({ target }: { target: 'merchant' | 'admin' }) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState('');
+  const [serverModalOpen, setServerModalOpen] = useState(false);
 
   const isMerchant = target === 'merchant';
 
@@ -119,14 +121,24 @@ function PortalLoginGate({ target }: { target: 'merchant' | 'admin' }) {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
-            className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1"
-          >
-            <Globe className="w-3.5 h-3.5" />
-            {lang === 'ar' ? 'EN' : 'عربي'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setServerModalOpen(true)}
+              title={lang === 'ar' ? 'إعدادات الخادم' : 'Server Connection'}
+              className="h-8 w-8 rounded-lg border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center justify-center"
+            >
+              <Server className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+              className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              {lang === 'ar' ? 'EN' : 'عربي'}
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -139,8 +151,8 @@ function PortalLoginGate({ target }: { target: 'merchant' | 'admin' }) {
               dir="ltr"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder={isMerchant ? 'merchant@sudanphones.sd or +249912345678' : 'founder@sudanphones.sd'}
-              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#0F6B5D]"
+              placeholder={isMerchant ? 'merchant@mobiely.sd or +249912345678' : 'founder@mobiely.sd'}
+              className={`w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none ${isMerchant ? 'focus:border-[#0F6B5D]' : 'focus:border-blue-700'}`}
             />
           </div>
           <div>
@@ -152,7 +164,7 @@ function PortalLoginGate({ target }: { target: 'merchant' | 'admin' }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-[#0F6B5D]"
+              className={`w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm focus:outline-none ${isMerchant ? 'focus:border-[#0F6B5D]' : 'focus:border-blue-700'}`}
             />
           </div>
           {errMsg && (
@@ -183,13 +195,19 @@ function PortalLoginGate({ target }: { target: 'merchant' | 'admin' }) {
           </button>
         </div>
       </div>
+      <ServerConnectionModal
+        open={serverModalOpen}
+        lang={lang}
+        onClose={() => setServerModalOpen(false)}
+      />
     </div>
   );
 }
 
 function ProductionShell() {
-  const { lang, portal, setPortal, session } = usePrototype();
+  const { lang, setLang, portal, setPortal, session } = usePrototype();
   const isMobileApp = import.meta.env.VITE_APP_MODE === 'mobile';
+  const [serverModalOpen, setServerModalOpen] = useState(false);
 
   useEffect(() => {
     if (portal === 'customer') return;
@@ -221,10 +239,33 @@ function ProductionShell() {
                   {lang === 'ar' ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
                   {lang === 'ar' ? 'العودة لتطبيق العملاء' : 'Back to Customer App'}
                 </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setServerModalOpen(true)}
+                    title={lang === 'ar' ? 'إعدادات الخادم' : 'Server Connection'}
+                    className="h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 flex items-center justify-center"
+                  >
+                    <Server className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+                    className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1"
+                  >
+                    <Globe className="w-3.5 h-3.5" />
+                    {lang === 'ar' ? 'EN' : 'عربي'}
+                  </button>
+                </div>
               </div>
               <Suspense fallback={<PortalLoadingFallback />}>
                 <MerchantAuthView onAuthenticated={() => {}} />
               </Suspense>
+              <ServerConnectionModal
+                open={serverModalOpen}
+                lang={lang}
+                onClose={() => setServerModalOpen(false)}
+              />
             </div>
           </div>
         );

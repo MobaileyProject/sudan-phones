@@ -21,7 +21,9 @@ const DOC_KIND_LABELS: Record<string, { ar: string; en: string }> = {
   id_front: { ar: 'البطاقة القومية — الوجه الأمامي', en: 'National ID (Front)' },
   id_back: { ar: 'البطاقة القومية — الوجه الخلفي', en: 'National ID (Back)' },
   commercial: { ar: 'السجل التجاري / الرخصة', en: 'Commercial Registration' },
+  signboard: { ar: 'صورة لافتة / واجهة المتجر', en: 'Storefront / Signboard Photo' },
   storefront: { ar: 'صورة واجهة المتجر', en: 'Storefront Photo' },
+  storefront_photo: { ar: 'صورة واجهة المتجر', en: 'Storefront Photo' },
   license: { ar: 'رخصة المحل التجاري', en: 'Business License' },
   document: { ar: 'مستند توثيق', en: 'Verification Document' },
 };

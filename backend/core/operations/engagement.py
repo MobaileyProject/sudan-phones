@@ -249,10 +249,11 @@ def send_store_message(actor, store_id, data, visitor_id="", locale="ar"):
     sender_name = (data.get("sender_name") or "").strip()
     sender_phone = (data.get("sender_phone") or "").strip()
     if user is not None:
-        if not sender_name:
-            sender_name = user.first_name or user.username
-        if not sender_phone and hasattr(user, "account"):
-            sender_phone = user.account.phone or ""
+        # Derive identity from the authenticated account to prevent sender spoofing
+        sender_name = (user.first_name or user.username or "").strip()
+        sender_phone = (
+            (user.account.phone or "").strip() if hasattr(user, "account") else ""
+        )
 
     listing_id = data.get("listing_id")
     listing_obj = None
@@ -560,7 +561,7 @@ def list_all_product_ratings():
 
 
 def list_listing_ratings(listing_id):
-    listing = Listing.objects.filter(pk=listing_id).first()
+    listing = visible_listings().filter(pk=listing_id).first()
     require(listing is not None, "NOT_FOUND", 404)
     qs = (
         Rating.objects.select_related(
@@ -581,13 +582,22 @@ def list_listing_ratings(listing_id):
 
 @transaction.atomic
 def submit_listing_rating(actor, listing_id, data):
+    from core.stores.models import Membership
+
     listing = (
-        Listing.objects.select_related("store", "variant__model__brand")
+        visible_listings()
+        .select_related("store", "variant__model__brand")
         .filter(pk=listing_id)
         .first()
     )
     require(listing is not None, "NOT_FOUND", 404)
     user = actor if (actor and actor.is_authenticated) else None
+    if user is not None:
+        is_own_store = (
+            listing.store.owner_id == user.pk
+            or Membership.objects.filter(store_id=listing.store_id, user_id=user.pk).exists()
+        )
+        require(not is_own_store, "SELF_RATING_FORBIDDEN", 403)
     raw_name = (data.get("author_name") or "").strip()[:120]
     if user is not None:
         resolved_name = raw_name or user.first_name or user.username

@@ -4,9 +4,104 @@
  * (for HTTP/WebView environments without crypto.subtle), and 3-step signed uploads.
  */
 
+import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+function isNativeCapacitor(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
+const BUILD_API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const SERVER_OVERRIDE_KEY = 'sp_server_url_override_v1';
+let memoryServerOverride = '';
+
+export function normalizeServerUrl(raw: string): string {
+  const trimmed = (raw || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (!/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?(\/.*)?$/i.test(trimmed)) {
+    throw new Error('URL must start with http:// or https://');
+  }
+  return trimmed;
+}
+
+export function getServerUrlOverride(): string {
+  if (memoryServerOverride) return memoryServerOverride;
+  const stored = readLocalStorage(SERVER_OVERRIDE_KEY);
+  if (stored) memoryServerOverride = stored;
+  return stored;
+}
+
+export function getEffectiveApiBase(): string {
+  return (getServerUrlOverride() || BUILD_API_BASE).replace(/\/$/, '');
+}
+
+export function getBuildDefaultApiBase(): string {
+  return BUILD_API_BASE;
+}
+
+export async function setServerUrlOverride(rawUrl: string | null): Promise<string> {
+  const clean = rawUrl ? normalizeServerUrl(rawUrl) : '';
+  memoryServerOverride = clean;
+  writeLocalStorage(SERVER_OVERRIDE_KEY, clean || null);
+  try {
+    if (clean) {
+      await Preferences.set({ key: SERVER_OVERRIDE_KEY, value: clean });
+    } else {
+      await Preferences.remove({ key: SERVER_OVERRIDE_KEY });
+    }
+  } catch {
+    // Plain browser environment
+  }
+  cachedCsrfToken = '';
+  return getEffectiveApiBase();
+}
+
+export async function testServerConnection(candidateUrl?: string): Promise<{
+  ok: boolean;
+  url: string;
+  latencyMs: number;
+  error?: string;
+}> {
+  const base = candidateUrl !== undefined ? normalizeServerUrl(candidateUrl) : getEffectiveApiBase();
+  const target = `${base}/api/v1/health`;
+  const started = Date.now();
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), 7000) : null;
+  try {
+    const res = await fetch(target, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller?.signal,
+    });
+    const latencyMs = Date.now() - started;
+    if (!res.ok) {
+      return { ok: false, url: base, latencyMs, error: `HTTP ${res.status}` };
+    }
+    const data = await res.json().catch(() => null);
+    const healthy = data?.data?.status === 'ok';
+    return {
+      ok: healthy,
+      url: base,
+      latencyMs,
+      error: healthy ? undefined : 'Unexpected health payload',
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      url: base,
+      latencyMs: Date.now() - started,
+      error: err?.name === 'AbortError' ? 'Connection timed out' : err?.message || 'Network error',
+    };
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
+}
+
+export const API_BASE = BUILD_API_BASE;
 
 const SESSION_TOKEN_KEY = 'sp_session_token_v1';
 const CACHED_AUTH_KEY = 'sp_cached_auth_v1';
@@ -35,8 +130,14 @@ function writeLocalStorage(key: string, value: string | null) {
   }
 }
 
-// Hydrate synchronous memory mirror immediately from localStorage
-memorySessionToken = readLocalStorage(SESSION_TOKEN_KEY);
+// Hydrate synchronous memory mirror ONLY on native Capacitor builds.
+// On web browsers, rely strictly on HttpOnly session cookies and purge any legacy localStorage token.
+if (isNativeCapacitor()) {
+  memorySessionToken = readLocalStorage(SESSION_TOKEN_KEY);
+} else {
+  memorySessionToken = '';
+  writeLocalStorage(SESSION_TOKEN_KEY, null);
+}
 
 /** Load persisted session token & auth snapshot from native Android SharedPreferences if localStorage was cleared. */
 export async function initSessionStorage(): Promise<void> {
@@ -44,16 +145,25 @@ export async function initSessionStorage(): Promise<void> {
   if (storageInitPromise) return storageInitPromise;
   storageInitPromise = (async () => {
     try {
-      const { value: nativeToken } = await Preferences.get({ key: SESSION_TOKEN_KEY });
-      if (nativeToken && !memorySessionToken) {
-        memorySessionToken = nativeToken;
-        writeLocalStorage(SESSION_TOKEN_KEY, nativeToken);
-      } else if (memorySessionToken && !nativeToken) {
-        await Preferences.set({ key: SESSION_TOKEN_KEY, value: memorySessionToken });
+      if (isNativeCapacitor()) {
+        const { value: nativeToken } = await Preferences.get({ key: SESSION_TOKEN_KEY });
+        if (nativeToken && !memorySessionToken) {
+          memorySessionToken = nativeToken;
+          writeLocalStorage(SESSION_TOKEN_KEY, nativeToken);
+        } else if (memorySessionToken && !nativeToken) {
+          await Preferences.set({ key: SESSION_TOKEN_KEY, value: memorySessionToken });
+        }
       }
       const { value: nativeAuth } = await Preferences.get({ key: CACHED_AUTH_KEY });
       if (nativeAuth && !readLocalStorage(CACHED_AUTH_KEY)) {
         writeLocalStorage(CACHED_AUTH_KEY, nativeAuth);
+      }
+      const { value: nativeServer } = await Preferences.get({ key: SERVER_OVERRIDE_KEY });
+      if (nativeServer && !memoryServerOverride) {
+        memoryServerOverride = nativeServer;
+        writeLocalStorage(SERVER_OVERRIDE_KEY, nativeServer);
+      } else if (memoryServerOverride && !nativeServer) {
+        await Preferences.set({ key: SERVER_OVERRIDE_KEY, value: memoryServerOverride });
       }
     } catch {
       // Running in plain browser or Preferences unavailable
@@ -65,10 +175,12 @@ export async function initSessionStorage(): Promise<void> {
 }
 
 export function hasStoredSessionToken(): boolean {
+  if (!isNativeCapacitor()) return false;
   return Boolean(memorySessionToken || readLocalStorage(SESSION_TOKEN_KEY));
 }
 
 function getStoredSessionToken(): string {
+  if (!isNativeCapacitor()) return '';
   if (memorySessionToken) return memorySessionToken;
   const fromLs = readLocalStorage(SESSION_TOKEN_KEY);
   if (fromLs) memorySessionToken = fromLs;
@@ -76,6 +188,11 @@ function getStoredSessionToken(): string {
 }
 
 function setStoredSessionToken(token: string | null) {
+  if (!isNativeCapacitor()) {
+    memorySessionToken = '';
+    writeLocalStorage(SESSION_TOKEN_KEY, null);
+    return;
+  }
   memorySessionToken = token || '';
   writeLocalStorage(SESSION_TOKEN_KEY, token);
   if (token) {
@@ -315,9 +432,10 @@ function getChatVisitorId(): string {
 export async function ensureCsrf(): Promise<ApiSession> {
   await initSessionStorage();
   const headers: Record<string, string> = { Accept: 'application/json' };
+  if (isNativeCapacitor()) headers['X-Client-Platform'] = 'capacitor';
   const sessionToken = getStoredSessionToken();
   if (sessionToken) headers['X-Session-Token'] = sessionToken;
-  const res = await fetch(`${API_BASE}/api/v1/auth/session`, {
+  const res = await fetch(`${getEffectiveApiBase()}/api/v1/auth/session`, {
     method: 'GET',
     credentials: 'include',
     headers,
@@ -348,7 +466,7 @@ export async function apiRequest<T = any>(
   if (isMutation && !getCsrfToken()) {
     await ensureCsrf();
   }
-  let url = `${API_BASE}${path}`;
+  let url = `${getEffectiveApiBase()}${path}`;
   if (options.query) {
     const params = new URLSearchParams();
     Object.entries(options.query).forEach(([k, v]) => {
@@ -364,6 +482,9 @@ export async function apiRequest<T = any>(
     'Accept-Language': options.lang || 'ar',
     'X-Chat-Visitor-Id': getChatVisitorId(),
   };
+  if (isNativeCapacitor()) {
+    headers['X-Client-Platform'] = 'capacitor';
+  }
   const sessionToken = getStoredSessionToken();
   if (sessionToken) {
     headers['X-Session-Token'] = sessionToken;

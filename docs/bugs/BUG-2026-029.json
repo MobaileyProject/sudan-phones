@@ -1,0 +1,14 @@
+{
+  "id": "BUG-2026-029",
+  "category": "ui",
+  "severity": "high",
+  "status": "resolved",
+  "affected_files": [
+    "web/vite.config.ts",
+    "web/src/lib/systemNotifications.ts"
+  ],
+  "affected_endpoints": [],
+  "root_cause": "On Android APK builds without google-services.json, PrototypeContext called initSystemNotifications() on initial mount, which unconditionally invoked Capacitor PushNotifications.register(). Inside PushNotificationsPlugin.java, FirebaseMessaging.getInstance() threw an uncaught native IllegalStateException (Default FirebaseApp is not initialized), terminating the Android app immediately as the main page rendered.",
+  "fix_summary": "Detected web/android/app/google-services.json at Vite build time (__MOBIELY_HAS_FIREBASE__) and gated Capacitor PushNotifications channel, permission, listener, and register() calls behind it while preserving LocalNotifications on non-Firebase builds.",
+  "regression_test": "web/package.json::npm run lint && npm run build"
+}

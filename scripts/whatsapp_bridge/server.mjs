@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,8 +13,18 @@ import QRCode from 'qrcode';
 const HOST = process.env.WA_BRIDGE_HOST || '127.0.0.1';
 const PORT = Number(process.env.WA_BRIDGE_PORT || 3005);
 const SECRET = process.env.WA_BRIDGE_SECRET || '';
+const ALLOW_INSECURE_LOCAL =
+  process.env.WA_BRIDGE_ALLOW_INSECURE_LOCAL === '1' &&
+  (HOST === '127.0.0.1' || HOST === 'localhost');
 const AUTH_DIR = process.env.WA_AUTH_DIR || path.resolve('./auth_state');
 const QR_PNG_PATH = process.env.WA_QR_PNG_PATH || path.join(AUTH_DIR, 'latest-qr.png');
+
+if (!SECRET && !ALLOW_INSECURE_LOCAL) {
+  console.error(
+    '[WA-BRIDGE] Refusing to start without WA_BRIDGE_SECRET (set WA_BRIDGE_ALLOW_INSECURE_LOCAL=1 only for local loopback dev).'
+  );
+  process.exit(1);
+}
 
 const logger = pino({ level: 'warn' });
 
@@ -58,6 +69,7 @@ async function startSocket() {
       connectedPhone = null;
       try {
         await QRCode.toFile(QR_PNG_PATH, qr, { width: 420, margin: 2 });
+        await fs.chmod(QR_PNG_PATH, 0o600).catch(() => {});
         const ascii = await QRCode.toString(qr, { type: 'terminal', small: true });
         console.log('\n[WA-BRIDGE] Scan this QR code in WhatsApp -> Linked Devices:\n' + ascii);
       } catch (err) {
@@ -123,8 +135,12 @@ function readJsonBody(req) {
 }
 
 function isAuthorized(req) {
-  if (!SECRET) return true;
-  return req.headers['x-bridge-secret'] === SECRET;
+  if (!SECRET) return ALLOW_INSECURE_LOCAL;
+  const provided = String(req.headers['x-bridge-secret'] || '');
+  if (!provided) return false;
+  const expectedHash = crypto.createHash('sha256').update(SECRET).digest();
+  const providedHash = crypto.createHash('sha256').update(provided).digest();
+  return crypto.timingSafeEqual(expectedHash, providedHash);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -135,8 +151,6 @@ const server = http.createServer(async (req, res) => {
       ok: true,
       state,
       connected: state === 'open',
-      phone: connectedPhone,
-      hasQr: Boolean(latestQr),
     });
   }
 

@@ -1,15 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Building2,
+  Camera,
   CheckCircle2,
   Clock,
   Eye,
   EyeOff,
   FileText,
   Lock,
+  MapPin,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -22,6 +24,11 @@ import { CITIES, formatCity, tText } from '../../i18n/translations';
 import { usePrototype } from '../../store/PrototypeContext';
 import { LtrValue, VerificationStatusLabel } from '../../components/DesignSystem';
 import { api, normalizeSudanPhone, uploadMediaFile } from '../../api/client';
+import merchantVerificationShield from '../../assets/images/merchant_verification_shield.jpg';
+
+const RealStoreMapPicker = lazy(() =>
+  import('../../components/RealStoreMapPicker').then((m) => ({ default: m.RealStoreMapPicker }))
+);
 
 /**
  * Live Merchant Authentication: Sign-In (Phone or Email), Merchant Registration + OTP, Password Recovery.
@@ -492,10 +499,21 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
   const [businessProofType, setBusinessProofType] = useState<'storefront_photo' | 'commercial_reg'>(
     'storefront_photo'
   );
+  const [lat, setLat] = useState<number | null>(activeMerchantStore.latitude ?? null);
+  const [lng, setLng] = useState<number | null>(activeMerchantStore.longitude ?? null);
+  const [showMapPicker, setShowMapPicker] = useState(false);
   const [docs, setDocs] = useState<
     Record<
       'national_id_front' | 'national_id_back' | 'business_proof',
-      { status: 'missing' | 'uploading' | 'uploaded' | 'failed'; assetId?: string; fileName?: string; error?: string }
+      {
+        status: 'missing' | 'uploading' | 'uploaded' | 'failed';
+        assetId?: string;
+        fileName?: string;
+        fileSizeKb?: number;
+        previewUrl?: string;
+        isPdf?: boolean;
+        error?: string;
+      }
     >
   >({
     national_id_front: { status: 'missing' },
@@ -527,6 +545,9 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
         description: description.trim(),
         opening_hours: openingHours.trim(),
       });
+      if (lat !== null && lng !== null) {
+        await api.updateStoreSettings({ latitude: lat, longitude: lng }).catch(() => {});
+      }
       await refreshMerchantData();
       setStep(3);
     } catch (err: any) {
@@ -548,17 +569,30 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
       storefront_photo: 'signboard',
     };
     const kind = KIND_MAP[rawKind] || rawKind;
-    setDocs((prev) => ({ ...prev, [slot]: { status: 'uploading', fileName: file.name } }));
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const previewUrl = !isPdf ? URL.createObjectURL(file) : undefined;
+    const fileSizeKb = Math.max(1, Math.round(file.size / 1024));
+    setDocs((prev) => ({
+      ...prev,
+      [slot]: { status: 'uploading', fileName: file.name, fileSizeKb, previewUrl, isPdf },
+    }));
     try {
       const assetId = await uploadMediaFile(file, kind, 'verification');
       setDocs((prev) => ({
         ...prev,
-        [slot]: { status: 'uploaded', assetId, fileName: file.name },
+        [slot]: { status: 'uploaded', assetId, fileName: file.name, fileSizeKb, previewUrl, isPdf },
       }));
     } catch (err: any) {
       setDocs((prev) => ({
         ...prev,
-        [slot]: { status: 'failed', fileName: file.name, error: err?.message || 'Upload failed' },
+        [slot]: {
+          status: 'failed',
+          fileName: file.name,
+          fileSizeKb,
+          previewUrl,
+          isPdf,
+          error: err?.message || 'Upload failed',
+        },
       }));
     }
   };
@@ -618,17 +652,32 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
       </div>
 
       {step === 1 && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              {lang === 'ar' ? 'توثيق متجرك على موبايلي' : 'Verify Your Store on Mobiely'}
-            </h2>
-            <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="relative h-36 sm:h-44 bg-[#EEF3F0] border-b border-slate-200/80 overflow-hidden">
+            <img
+              src={merchantVerificationShield}
+              alt={lang === 'ar' ? 'توثيق المتجر وحماية الخصوصية' : 'Store Verification & Document Privacy'}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-900/20 to-transparent flex items-end p-5">
+              <div>
+                <h2 className="text-lg font-bold text-white drop-shadow-xs">
+                  {lang === 'ar' ? 'توثيق متجرك على موبايلي' : 'Verify Your Store on Mobiely'}
+                </h2>
+                <p className="text-xs text-emerald-100 mt-0.5">
+                  {lang === 'ar'
+                    ? 'شارة الثقة للمتاجر الفعلية في جميع ولايات السودان — خصوصية كاملة لمستنداتك'
+                    : 'Verified physical store badge across all Sudan states — strict document privacy'}
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="p-6 space-y-5">
+            <p className="text-sm text-slate-600 leading-relaxed">
               {lang === 'ar'
                 ? 'نقبل المتاجر الفعلية في جميع ولايات السودان لضمان ثقة المشترين. بعد التوثيق يمكنك نشر هواتفك الجديدة والمستعملة فوراً.'
                 : 'We onboard verified physical phone stores across all Sudan states. Once verified, your listings publish directly to customer discovery.'}
             </p>
-          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
               <Building2 className="w-5 h-5 text-[#0F6B5D]" />
@@ -659,6 +708,7 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
             <button type="button" onClick={() => setStep(2)} className="h-10 px-6 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-sm font-semibold">
               {lang === 'ar' ? 'إدخال بيانات المتجر' : 'Enter Store Info'}
             </button>
+          </div>
           </div>
         </div>
       )}
@@ -760,6 +810,66 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
                 className="w-full p-3 rounded-xl border border-slate-200 text-sm"
               />
             </div>
+
+            {/* Optional Interactive Map Pinning right inside Onboarding */}
+            <div className="md:col-span-2 rounded-2xl border border-emerald-200/80 bg-[#EEF3F0]/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#0F6B5D] shrink-0" />
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">
+                      {lang === 'ar'
+                        ? 'تحديد موقع المتجر على الخريطة (اختياري — يُضاعف زيارات المحل)'
+                        : 'Pin Store Location on Map (Optional — Boosts Walk-In Visits)'}
+                    </p>
+                    {lat !== null && lng !== null && (
+                      <p dir="ltr" className="text-[11px] font-mono-num text-[#0F6B5D] font-semibold">
+                        {lat.toFixed(5)}, {lng.toFixed(5)}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMapPicker((v) => !v)}
+                  className="h-9 px-3.5 rounded-xl bg-white border border-emerald-200 hover:border-[#0F6B5D] text-xs font-semibold text-[#0F6B5D]"
+                >
+                  {showMapPicker
+                    ? lang === 'ar'
+                      ? 'إخفاء الخريطة'
+                      : 'Hide Map'
+                    : lat !== null
+                      ? lang === 'ar'
+                        ? 'تعديل الموقع'
+                        : 'Edit Pin'
+                      : lang === 'ar'
+                        ? 'تثبيت على الخريطة'
+                        : 'Pin on Map'}
+                </button>
+              </div>
+              {showMapPicker && (
+                <Suspense
+                  fallback={
+                    <div className="h-56 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-xs text-slate-500">
+                      {lang === 'ar' ? 'جاري تحميل الخريطة...' : 'Loading map...'}
+                    </div>
+                  }
+                >
+                  <RealStoreMapPicker
+                    lat={lat ?? 15.6093}
+                    lng={lng ?? 32.5316}
+                    lang={lang}
+                    cityHintEn={CITIES.find((c) => c.id === city)?.name.en || 'Khartoum'}
+                    onChange={(pt) => {
+                      setLat(Number(pt.lat.toFixed(6)));
+                      setLng(Number(pt.lng.toFixed(6)));
+                      const pickedLabel = lang === 'ar' ? pt.labelAr : pt.labelEn;
+                      if (!address.trim() && pickedLabel) setAddress(pickedLabel);
+                    }}
+                  />
+                </Suspense>
+              )}
+            </div>
           </div>
           <div className="flex items-center justify-between pt-3 border-t border-slate-100">
             <button type="button" onClick={() => setStep(1)} className="h-10 px-4 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -807,6 +917,15 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
             </button>
           </div>
 
+          <div className="p-3.5 rounded-xl bg-[#ECFDF5] border border-emerald-200/80 text-xs text-emerald-950 flex items-start gap-2.5">
+            <ShieldCheck className="w-4 h-4 text-[#0F6B5D] shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              {lang === 'ar'
+                ? 'نصيحة لقبول فوري من أول مرة: صوّر البطاقة واللافتة بإضاءة جيدة وبدون انعكاس، وتأكد من وضوح الاسم بالكامل.'
+                : 'Tip for instant first-pass approval: capture documents in clear light without glare so the full name and signboard are sharp.'}
+            </p>
+          </div>
+
           <div className="space-y-3">
             {(
               [
@@ -823,13 +942,14 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
             ).map((slot) => {
               const doc = docs[slot.key];
               return (
-                <div key={slot.key} className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 space-y-2">
+                <div key={slot.key} className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-xs font-bold text-slate-900">{slot.title}</p>
                     {doc.status === 'uploaded' && (
                       <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        {doc.fileName}
+                        <span>{lang === 'ar' ? 'جاهز ✓' : 'Ready ✓'}</span>
+                        {doc.fileSizeKb ? <span className="text-slate-400 font-mono-num">({doc.fileSizeKb} KB)</span> : null}
                       </span>
                     )}
                     {doc.status === 'failed' && (
@@ -839,15 +959,58 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+
+                  {(doc.previewUrl || doc.isPdf) && doc.status !== 'missing' && (
+                    <div className="flex items-center gap-3 p-2 rounded-lg bg-white border border-slate-200">
+                      {doc.isPdf ? (
+                        <div className="w-12 h-12 rounded-lg bg-red-50 border border-red-200 text-red-700 flex flex-col items-center justify-center shrink-0">
+                          <FileText className="w-5 h-5" />
+                          <span className="text-[9px] font-extrabold">PDF</span>
+                        </div>
+                      ) : (
+                        <img
+                          src={doc.previewUrl}
+                          alt={doc.fileName || slot.title}
+                          className="w-14 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-slate-800 truncate">{doc.fileName}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {doc.status === 'uploading'
+                            ? lang === 'ar' ? 'جاري الرفع الآمن...' : 'Uploading securely...'
+                            : doc.status === 'uploaded'
+                              ? lang === 'ar' ? 'مستند مشفّر وجاهز للمراجعة الداخلية' : 'Encrypted & ready for private review'
+                              : doc.error}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
                     <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-white border border-slate-300 hover:border-[#0F6B5D] text-xs font-semibold text-slate-800 cursor-pointer">
                       {doc.status === 'uploading' ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#0F6B5D]" /> : <Upload className="w-3.5 h-3.5 text-[#0F6B5D]" />}
                       {doc.status === 'uploading'
                         ? lang === 'ar' ? 'جاري الرفع...' : 'Uploading...'
-                        : lang === 'ar' ? 'اختيار ملف (صورة أو PDF)' : 'Choose File (Image or PDF)'}
+                        : lang === 'ar' ? 'اختيار ملف (صورة / PDF)' : 'Choose File (Image / PDF)'}
                       <input
                         type="file"
                         accept="image/*,application/pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleDocUpload(slot.key, file);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-teal-50/70 border border-emerald-200 hover:border-[#0F6B5D] text-xs font-semibold text-[#0F6B5D] cursor-pointer">
+                      <Camera className="w-3.5 h-3.5" />
+                      {lang === 'ar' ? 'تصوير بالكاميرا' : 'Camera'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
                         className="hidden"
                         onChange={(e) => {
                           const file = e.target.files?.[0];
@@ -860,6 +1023,7 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
                       <button
                         type="button"
                         onClick={() => setDocs((prev) => ({ ...prev, [slot.key]: { status: 'missing' } }))}
+                        aria-label={lang === 'ar' ? 'حذف المستند' : 'Remove document'}
                         className="p-2 text-slate-400 hover:text-red-600"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -918,6 +1082,7 @@ export function MerchantVerificationTracker({
   const [liveVerif, setLiveVerif] = useState<any>(null);
   const [reuploading, setReuploading] = useState(false);
   const [uploadedAssetIds, setUploadedAssetIds] = useState<string[]>([]);
+  const [reuploadKind, setReuploadKind] = useState<'signboard' | 'id_front' | 'id_back' | 'commercial'>('signboard');
 
   useEffect(() => {
     api
@@ -933,9 +1098,9 @@ export function MerchantVerificationTracker({
   const handleReuploadDoc = async (file: File) => {
     setReuploading(true);
     try {
-      const assetId = await uploadMediaFile(file, 'storefront_photo', 'verification');
+      const assetId = await uploadMediaFile(file, reuploadKind, 'verification');
       setUploadedAssetIds((prev) => [...prev, assetId]);
-      pushToast('success', { ar: 'تم رفع المستند بنجاح.', en: 'Document uploaded.' });
+      pushToast('success', { ar: 'تم رفع المستند المحدّث بنجاح.', en: 'Updated document uploaded.' });
     } catch (err: any) {
       pushToast('error', { ar: err?.message || 'فشل رفع المستند.', en: err?.message || 'Upload failed.' });
     } finally {
@@ -1062,20 +1227,38 @@ export function MerchantVerificationTracker({
             </div>
           </div>
           <div className="bg-white border border-orange-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-300 bg-slate-50 hover:border-[#0F6B5D] text-xs font-semibold text-slate-800 cursor-pointer">
-              {reuploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-[#0F6B5D]" />}
-              {lang === 'ar' ? 'رفع مستند محدّث (صورة أو PDF)' : 'Upload Updated Document'}
-              <input
-                type="file"
-                accept="image/*,application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleReuploadDoc(f);
-                  e.target.value = '';
-                }}
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={reuploadKind}
+                onChange={(e) => setReuploadKind(e.target.value as any)}
+                aria-label={lang === 'ar' ? 'نوع المستند' : 'Document type'}
+                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+              >
+                <option value="signboard">{lang === 'ar' ? 'صورة لافتة/واجهة المتجر' : 'Storefront / Signboard'}</option>
+                <option value="id_front">{lang === 'ar' ? 'البطاقة القومية — أمامي' : 'National ID — Front'}</option>
+                <option value="id_back">{lang === 'ar' ? 'البطاقة القومية — خلفي' : 'National ID — Back'}</option>
+                <option value="commercial">{lang === 'ar' ? 'السجل التجاري / الرخصة' : 'Commercial Reg / License'}</option>
+              </select>
+              <label className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-300 bg-slate-50 hover:border-[#0F6B5D] text-xs font-semibold text-slate-800 cursor-pointer">
+                {reuploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-[#0F6B5D]" />}
+                {lang === 'ar' ? 'رفع مستند محدّث (صورة أو PDF)' : 'Upload Updated Document'}
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleReuploadDoc(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {uploadedAssetIds.length > 0 && (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                  {lang === 'ar' ? `تم رفع ${uploadedAssetIds.length}` : `${uploadedAssetIds.length} ready`}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               disabled={uploadedAssetIds.length === 0 || reuploading}
@@ -1102,7 +1285,7 @@ export function MerchantVerificationTracker({
             )}
             <p className="text-xs text-red-900/90">
               {lang === 'ar' ? 'للمساعدة تواصل مع فريق الدعم على ' : 'Contact support at '}
-              <LtrValue className="font-semibold">merchants@sudanphones.sd</LtrValue>.
+              <LtrValue className="font-semibold">merchants@mobiely.sd</LtrValue>.
             </p>
           </div>
         </div>

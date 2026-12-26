@@ -38,37 +38,49 @@ import {
 import { usePrototype } from '../../store/PrototypeContext';
 import { ConfirmDialog, SafeImage } from '../../components/DesignSystem';
 import { AppOpenAdOverlay } from '../customer/AppOpenAdOverlay';
+import nileIphonePoster from '../../assets/images/nile_iphone_ad_1795533298478.jpg';
+import galaxyPoster from '../../assets/images/galaxy_store_ad_1795533259928.jpg';
+import iphoneStudio from '../../assets/images/phone_iphone_15_pro_1795165420234.jpg';
+import xiaomiStudio from '../../assets/images/phone_xiaomi_midrange_1795165422645.jpg';
+import storefrontSudan from '../../assets/images/storefront_sudan_mobile_shop_1795165421628.jpg';
+import merchantAdsShowcase from '../../assets/images/merchant_ads_showcase.jpg';
 
 const PRESET_AD_IMAGES = [
+  {
+    id: 'mobiely_studio',
+    labelAr: 'بوستر موبايلي المموّل',
+    labelEn: 'Mobiely Studio Showcase',
+    url: merchantAdsShowcase,
+  },
   {
     id: 'nile_iphone_poster',
     labelAr: 'بوستر آيفون 15 برو',
     labelEn: 'iPhone 15 Pro Poster',
-    url: '/src/assets/images/nile_iphone_ad_1795533298478.jpg',
+    url: nileIphonePoster,
   },
   {
     id: 'galaxy_poster',
     labelAr: 'بوستر جالكسي S24',
     labelEn: 'Galaxy S24 Poster',
-    url: '/src/assets/images/galaxy_store_ad_1795533259928.jpg',
+    url: galaxyPoster,
   },
   {
     id: 'iphone',
     labelAr: 'آيفون 15 برو',
     labelEn: 'iPhone 15 Pro',
-    url: '/src/assets/images/phone_iphone_15_pro_1795165420234.jpg',
+    url: iphoneStudio,
   },
   {
     id: 'xiaomi',
     labelAr: 'شاومي / فئة اقتصادية',
     labelEn: 'Xiaomi / Value',
-    url: '/src/assets/images/phone_xiaomi_midrange_1795165422645.jpg',
+    url: xiaomiStudio,
   },
   {
     id: 'storefront',
     labelAr: 'واجهة متجر هواتف',
     labelEn: 'Phone Storefront',
-    url: '/src/assets/images/storefront_sudan_mobile_shop_1795165421628.jpg',
+    url: storefrontSudan,
   },
 ];
 
@@ -529,6 +541,92 @@ export function AdminSponsoredAdsPanel() {
           </div>
         </div>
       )}
+
+      {/* Dedicated Pending Merchant Ad Requests Queue (1-Click Verify Payment & Go Live) */}
+      {(() => {
+        const pendingRequests = sponsoredAds.filter(
+          (a) => a.status === 'paused' && a.paymentStatus !== 'paid'
+        );
+        if (pendingRequests.length === 0) return null;
+        return (
+          <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                <h3 className="text-xs font-bold text-amber-950">
+                  {lang === 'ar'
+                    ? `طلبات حملات جديدة من المتاجر بانتظار تأكيد الدفع (${pendingRequests.length})`
+                    : `Pending Merchant Ad Requests Awaiting Payment Confirmation (${pendingRequests.length})`}
+                </h3>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {pendingRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="p-3 rounded-xl bg-white border border-amber-200/90 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="font-bold text-slate-900 truncate">
+                      {tText(req.title, lang)}{' '}
+                      <span className="font-normal text-slate-500">· {tText(req.storeName, lang)}</span>
+                    </p>
+                    <p className="text-[11px] text-slate-600 font-mono-num">
+                      {formatSdg(req.paidAmountSdg, lang)}
+                      {req.paymentRef ? ` · Bankak Ref: ${req.paymentRef}` : ''} · {req.startsAt} → {req.endsAt}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(req)}
+                      className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold"
+                    >
+                      {lang === 'ar' ? 'مراجعة' : 'Review'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await saveSponsoredAd({
+                            id: req.id,
+                            storeId: req.storeId,
+                            listingId: req.listingId,
+                            titleAr: req.title.ar,
+                            titleEn: req.title.en,
+                            subtitleAr: req.subtitle.ar,
+                            subtitleEn: req.subtitle.en,
+                            ctaLabelAr: req.ctaLabel.ar,
+                            ctaLabelEn: req.ctaLabel.en,
+                            badgeAr: req.badgeText?.ar,
+                            badgeEn: req.badgeText?.en,
+                            imageUrl: req.imageUrl,
+                            targetCity: req.targetCity,
+                            status: 'active',
+                            priority: req.priority,
+                            skipDelaySec: req.skipDelaySec,
+                            paidAmountSdg: req.paidAmountSdg,
+                            paymentStatus: 'paid',
+                            paymentRef: req.paymentRef,
+                            startsAt: req.startsAt,
+                            endsAt: req.endsAt,
+                          });
+                        } catch {
+                          // toast already shown by saveSponsoredAd
+                        }
+                      }}
+                      className="h-8 px-3.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{lang === 'ar' ? 'تأكيد الدفع وتفعيل' : 'Confirm Payment & Go Live'}</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Filter Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
