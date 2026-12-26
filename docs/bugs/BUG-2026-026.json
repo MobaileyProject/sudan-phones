@@ -1,0 +1,19 @@
+{
+  "id": "BUG-2026-026",
+  "category": "auth",
+  "severity": "critical",
+  "status": "resolved",
+  "affected_files": [
+    "backend/core/media/storage.py",
+    "backend/core/media/local_views.py",
+    "web/src/portals/admin/AdminPortal.tsx",
+    "backend/core/tests/test_security_hardening.py"
+  ],
+  "affected_endpoints": [
+    "GET /media-transfer/public/<key>",
+    "GET /media-transfer/private/<token>"
+  ],
+  "root_cause": "LocalDiskStorage._safe_path only checked containment against MEDIA_LOCAL_ROOT instead of MEDIA_LOCAL_ROOT/public, allowing encoded path traversal on /media-transfer/public/ to reach private verification evidence/quarantine files; local_private_download also lacked Content-Security-Policy sandbox and X-Content-Type-Options nosniff headers.",
+  "fix_summary": "Enforced strict subdir containment via Path.is_relative_to and rejected '..'/backslash/null segments in LocalDiskStorage.read_public and local_public_media, added nosniff and CSP sandbox headers to local_private_download, and sandboxed the Admin Portal PDF preview iframe.",
+  "regression_test": "backend/core/tests/test_security_hardening.py::SecurityHardeningTests::test_local_public_media_blocks_path_traversal_into_evidence"
+}

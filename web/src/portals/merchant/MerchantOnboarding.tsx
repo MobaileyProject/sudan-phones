@@ -22,6 +22,7 @@ import { CITIES, formatCity, tText } from '../../i18n/translations';
 import { usePrototype } from '../../store/PrototypeContext';
 import { LtrValue, VerificationStatusLabel } from '../../components/DesignSystem';
 import { api, normalizeSudanPhone, uploadMediaFile } from '../../api/client';
+import merchantVerificationShield from '../../assets/images/merchant_verification_shield.jpg';
 
 /**
  * Live Merchant Authentication: Sign-In (Phone or Email), Merchant Registration + OTP, Password Recovery.
@@ -618,17 +619,32 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
       </div>
 
       {step === 1 && (
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              {lang === 'ar' ? 'توثيق متجرك على موبايلي' : 'Verify Your Store on Mobiely'}
-            </h2>
-            <p className="text-sm text-slate-600 mt-1 leading-relaxed">
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+          <div className="relative h-36 sm:h-44 bg-[#EEF3F0] border-b border-slate-200/80 overflow-hidden">
+            <img
+              src={merchantVerificationShield}
+              alt={lang === 'ar' ? 'توثيق المتجر وحماية الخصوصية' : 'Store Verification & Document Privacy'}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-900/20 to-transparent flex items-end p-5">
+              <div>
+                <h2 className="text-lg font-bold text-white drop-shadow-xs">
+                  {lang === 'ar' ? 'توثيق متجرك على موبايلي' : 'Verify Your Store on Mobiely'}
+                </h2>
+                <p className="text-xs text-emerald-100 mt-0.5">
+                  {lang === 'ar'
+                    ? 'شارة الثقة للمتاجر الفعلية في جميع ولايات السودان — خصوصية كاملة لمستنداتك'
+                    : 'Verified physical store badge across all Sudan states — strict document privacy'}
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="p-6 space-y-5">
+            <p className="text-sm text-slate-600 leading-relaxed">
               {lang === 'ar'
                 ? 'نقبل المتاجر الفعلية في جميع ولايات السودان لضمان ثقة المشترين. بعد التوثيق يمكنك نشر هواتفك الجديدة والمستعملة فوراً.'
                 : 'We onboard verified physical phone stores across all Sudan states. Once verified, your listings publish directly to customer discovery.'}
             </p>
-          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
               <Building2 className="w-5 h-5 text-[#0F6B5D]" />
@@ -659,6 +675,7 @@ export function MerchantOnboardingFlow({ onFinished }: { onFinished: () => void 
             <button type="button" onClick={() => setStep(2)} className="h-10 px-6 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-sm font-semibold">
               {lang === 'ar' ? 'إدخال بيانات المتجر' : 'Enter Store Info'}
             </button>
+          </div>
           </div>
         </div>
       )}
@@ -918,6 +935,7 @@ export function MerchantVerificationTracker({
   const [liveVerif, setLiveVerif] = useState<any>(null);
   const [reuploading, setReuploading] = useState(false);
   const [uploadedAssetIds, setUploadedAssetIds] = useState<string[]>([]);
+  const [reuploadKind, setReuploadKind] = useState<'signboard' | 'id_front' | 'id_back' | 'commercial'>('signboard');
 
   useEffect(() => {
     api
@@ -933,9 +951,9 @@ export function MerchantVerificationTracker({
   const handleReuploadDoc = async (file: File) => {
     setReuploading(true);
     try {
-      const assetId = await uploadMediaFile(file, 'storefront_photo', 'verification');
+      const assetId = await uploadMediaFile(file, reuploadKind, 'verification');
       setUploadedAssetIds((prev) => [...prev, assetId]);
-      pushToast('success', { ar: 'تم رفع المستند بنجاح.', en: 'Document uploaded.' });
+      pushToast('success', { ar: 'تم رفع المستند المحدّث بنجاح.', en: 'Updated document uploaded.' });
     } catch (err: any) {
       pushToast('error', { ar: err?.message || 'فشل رفع المستند.', en: err?.message || 'Upload failed.' });
     } finally {
@@ -1062,20 +1080,38 @@ export function MerchantVerificationTracker({
             </div>
           </div>
           <div className="bg-white border border-orange-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-300 bg-slate-50 hover:border-[#0F6B5D] text-xs font-semibold text-slate-800 cursor-pointer">
-              {reuploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-[#0F6B5D]" />}
-              {lang === 'ar' ? 'رفع مستند محدّث (صورة أو PDF)' : 'Upload Updated Document'}
-              <input
-                type="file"
-                accept="image/*,application/pdf"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handleReuploadDoc(f);
-                  e.target.value = '';
-                }}
-              />
-            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={reuploadKind}
+                onChange={(e) => setReuploadKind(e.target.value as any)}
+                aria-label={lang === 'ar' ? 'نوع المستند' : 'Document type'}
+                className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+              >
+                <option value="signboard">{lang === 'ar' ? 'صورة لافتة/واجهة المتجر' : 'Storefront / Signboard'}</option>
+                <option value="id_front">{lang === 'ar' ? 'البطاقة القومية — أمامي' : 'National ID — Front'}</option>
+                <option value="id_back">{lang === 'ar' ? 'البطاقة القومية — خلفي' : 'National ID — Back'}</option>
+                <option value="commercial">{lang === 'ar' ? 'السجل التجاري / الرخصة' : 'Commercial Reg / License'}</option>
+              </select>
+              <label className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-300 bg-slate-50 hover:border-[#0F6B5D] text-xs font-semibold text-slate-800 cursor-pointer">
+                {reuploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-[#0F6B5D]" />}
+                {lang === 'ar' ? 'رفع مستند محدّث (صورة أو PDF)' : 'Upload Updated Document'}
+                <input
+                  type="file"
+                  accept="image/*,application/pdf"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) handleReuploadDoc(f);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {uploadedAssetIds.length > 0 && (
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                  {lang === 'ar' ? `تم رفع ${uploadedAssetIds.length}` : `${uploadedAssetIds.length} ready`}
+                </span>
+              )}
+            </div>
             <button
               type="button"
               disabled={uploadedAssetIds.length === 0 || reuploading}
@@ -1102,7 +1138,7 @@ export function MerchantVerificationTracker({
             )}
             <p className="text-xs text-red-900/90">
               {lang === 'ar' ? 'للمساعدة تواصل مع فريق الدعم على ' : 'Contact support at '}
-              <LtrValue className="font-semibold">merchants@sudanphones.sd</LtrValue>.
+              <LtrValue className="font-semibold">merchants@mobiely.sd</LtrValue>.
             </p>
           </div>
         </div>

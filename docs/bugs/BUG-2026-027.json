@@ -1,0 +1,30 @@
+{
+  "id": "BUG-2026-027",
+  "category": "auth",
+  "severity": "critical",
+  "status": "resolved",
+  "affected_files": [
+    "backend/core/stores/services.py",
+    "backend/core/identity/services.py",
+    "backend/core/listings/services.py",
+    "backend/core/verification/services.py",
+    "backend/core/operations/ads.py",
+    "backend/core/operations/engagement.py",
+    "scripts/whatsapp_bridge/server.mjs",
+    "backend/core/tests/test_security_hardening.py"
+  ],
+  "affected_endpoints": [
+    "POST /api/v1/stores/me/staff",
+    "PUT /api/v1/stores/me",
+    "POST /api/v1/auth/register",
+    "POST /api/v1/auth/google",
+    "POST /api/v1/stores/me/listings/<id>/duplicate",
+    "GET /api/v1/ads/active",
+    "POST /api/v1/ads/<id>/impression",
+    "POST /api/v1/ads/<id>/click",
+    "POST /api/v1/stores/<id>/messages"
+  ],
+  "root_cause": "Unverified store owners could bind arbitrary user_ids (including admins) via stores/me/staff; OTP cooldown was user-scoped rather than destination-scoped; duplicate_listing could bypass moderation on flagged items; public ad impression/click endpoints exposed paused ad payment metadata; WhatsApp bridge failed open when WA_BRIDGE_SECRET was unset.",
+  "fix_summary": "Hardened add_staff, update_settings, issue_otp destination throttling, Google OAuth admin/google_sub guards, duplicate_listing moderation gating, staff self-review/self-rating checks, public ad redaction and active-only filtering, authenticated chat sender identity derivation, and fail-closed timing-safe auth in scripts/whatsapp_bridge/server.mjs.",
+  "regression_test": "backend/core/tests/test_security_hardening.py::SecurityHardeningTests"
+}

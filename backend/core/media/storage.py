@@ -120,15 +120,31 @@ class R2Storage:
 
 
 class LocalDiskStorage:
-    """Signed local-disk storage for single-server EC2 staging without Cloudflare R2."""
+    """Signed local-disk storage for single-server staging without Cloudflare R2."""
 
-    def _safe_path(self, key):
+    def _safe_path(self, key, subdir=None):
         from pathlib import Path
 
+        require(
+            bool(key) and "\x00" not in key and "\\" not in key,
+            "INVALID_MEDIA",
+        )
+        parts = Path(key).parts
+        require(".." not in parts and not key.startswith("/"), "INVALID_MEDIA")
         root = Path(settings.MEDIA_LOCAL_ROOT).resolve()
+        base = (root / subdir).resolve() if subdir else root
+        require(base == root or base.is_relative_to(root), "INVALID_MEDIA")
         target = (root / key).resolve()
-        require(str(target).startswith(str(root) + "/"), "INVALID_MEDIA")
+        require(target != base and target.is_relative_to(base), "INVALID_MEDIA")
         return target
+
+    def read_public(self, key, limit):
+        require(key.startswith("public/"), "INVALID_MEDIA")
+        path = self._safe_path(key, subdir="public")
+        require(path.exists(), "INVALID_MEDIA")
+        data = path.read_bytes()
+        require(len(data) <= limit, "INVALID_MEDIA")
+        return data
 
     def upload_url(self, key, content_type, size):
         from django.core.signing import TimestampSigner

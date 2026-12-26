@@ -5,6 +5,7 @@ import os
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
+from core.common.domain import require
 from .models import DevicePushToken
 
 logger = logging.getLogger(__name__)
@@ -37,17 +38,30 @@ def _get_firebase_app():
 @transaction.atomic
 def register_push_token(actor, data, visitor_id=""):
     token = (data.get("token") or "").strip()
+    require(len(token) >= 10, "INVALID_TOKEN", 400)
     platform = (data.get("platform") or "android").strip()[:16] or "android"
     user = actor if (actor is not None and actor.is_authenticated) else None
-    vid = "" if user is not None else (visitor_id or "")[:64]
+    vid = "" if user is not None else (visitor_id or "").strip()[:64]
+    require(user is not None or bool(vid), "UNAUTHORIZED", 401)
 
-    DevicePushToken.objects.update_or_create(
+    existing = DevicePushToken.objects.select_for_update().filter(token=token).first()
+    if existing is not None:
+        # Prevent unauthenticated callers or other users from hijacking an owned device token
+        if existing.user_id is not None and (user is None or existing.user_id != user.pk):
+            require(False, "FORBIDDEN", 403)
+        if existing.user_id is None and user is None and existing.visitor_id and existing.visitor_id != vid:
+            require(False, "FORBIDDEN", 403)
+        existing.user = user
+        existing.visitor_id = vid
+        existing.platform = platform
+        existing.save(update_fields=["user", "visitor_id", "platform", "updated_at"])
+        return {"registered": True}
+
+    DevicePushToken.objects.create(
         token=token,
-        defaults={
-            "user": user,
-            "visitor_id": vid,
-            "platform": platform,
-        },
+        user=user,
+        visitor_id=vid,
+        platform=platform,
     )
     return {"registered": True}
 

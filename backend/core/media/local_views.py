@@ -35,21 +35,27 @@ def local_private_download(request, token):
     key = payload["key"]
     data = LocalDiskStorage().read(key, settings.MEDIA_DOCUMENT_MAX_BYTES)
     content_type = mimetypes.guess_type(key)[0] or "application/octet-stream"
+    safe_name = key.split("/")[-1].replace('"', "").replace("\r", "").replace("\n", "")
     response = HttpResponse(data, content_type=content_type)
     response["Cache-Control"] = "no-store"
-    response["Content-Disposition"] = f'inline; filename="{key.split("/")[-1]}"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    response["Content-Disposition"] = f'inline; filename="{safe_name}"'
     return response
 
 
 def local_public_media(request, key):
     if request.method not in ("GET", "HEAD"):
         return JsonResponse({"error": "Method not allowed"}, status=405)
+    if not key or ".." in key or "\\" in key or "\x00" in key:
+        return JsonResponse({"error": "Not found"}, status=404)
     clean_key = f"public/{key.lstrip('/')}"
     try:
-        data = LocalDiskStorage().read(clean_key, settings.MEDIA_DOCUMENT_MAX_BYTES)
+        data = LocalDiskStorage().read_public(clean_key, settings.MEDIA_DOCUMENT_MAX_BYTES)
     except Exception:
         return JsonResponse({"error": "Not found"}, status=404)
     content_type = mimetypes.guess_type(clean_key)[0] or "application/octet-stream"
     response = HttpResponse(data, content_type=content_type)
     response["Cache-Control"] = "public, max-age=3600"
+    response["X-Content-Type-Options"] = "nosniff"
     return response

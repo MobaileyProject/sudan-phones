@@ -33,7 +33,8 @@ SECURE_PROXY_SSL_HEADER = (
     ('HTTP_X_FORWARDED_PROTO', 'https')
     if os.environ.get('DJANGO_TRUST_PROXY_SSL', '').lower() in ('true', '1', 'yes') else None
 )
-CSRF_TRUSTED_ORIGINS = [s.strip() for s in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',') if s.strip()]
+_raw_csrf = os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS') or os.environ.get('CSRF_TRUSTED_ORIGINS', '')
+CSRF_TRUSTED_ORIGINS = [s.strip() for s in _raw_csrf.split(',') if s.strip()]
 for origin in CSRF_TRUSTED_ORIGINS:
     parsed = urlparse(origin)
     if parsed.scheme != 'https' or not parsed.hostname or '*' in origin or parsed.path or parsed.query or parsed.fragment or parsed.username:

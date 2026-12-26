@@ -84,6 +84,9 @@ import {
   VerificationStatusLabel,
 } from '../../components/DesignSystem';
 import { CommandItem, QuickCommandModal } from '../../components/QuickCommandModal';
+import { ServerConnectionModal } from '../../components/ServerConnectionModal';
+import merchantWelcomeHero from '../../assets/images/merchant_welcome_hero.jpg';
+import merchantAdsShowcase from '../../assets/images/merchant_ads_showcase.jpg';
 import {
   MerchantAuthView,
   MerchantOnboardingFlow,
@@ -186,6 +189,7 @@ export function MerchantPortal() {
   // Printable Store QR Code Poster Modal
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
+  const [serverModalOpen, setServerModalOpen] = useState(false);
 
   // Full Edit Modal, Duplicate Busy, Status Toggle Busy, Ad Request Modal, Inbox Unread, Quick USD Rate Updater
   const [fullEditListing, setFullEditListing] = useState<Listing | null>(null);
@@ -303,7 +307,11 @@ export function MerchantPortal() {
     const q = invSearch.trim().toLowerCase();
     const list = storeListings.filter((l) => {
       if (invCondition !== 'all' && l.condition !== invCondition) return false;
-      if (invStatus !== 'all' && l.publicationStatus !== invStatus) return false;
+      if (invStatus === ('needs_attention' as any)) {
+        if (l.publicationStatus !== 'flagged' && l.publicationStatus !== 'needs_correction') return false;
+      } else if (invStatus !== 'all' && l.publicationStatus !== invStatus) {
+        return false;
+      }
       if (invStockFilter === 'out_of_stock') {
         const isOut =
           (l.condition === 'new' && (l.stockQty ?? 0) === 0) ||
@@ -370,30 +378,28 @@ export function MerchantPortal() {
     if (!quickEditListing) return;
     setQeState('saving');
     try {
-      const currentRaw = quickEditListing as any;
       const usdVal = qeUsdPrice.trim() ? Number(qeUsdPrice) : null;
       const tradeInChanged = qeTradeIn !== Boolean(quickEditListing.acceptsTradeIn);
       const usdChanged = usdVal !== (quickEditListing.usdPrice ?? null);
-      if (tradeInChanged || usdChanged) {
-        await api.editListing(quickEditListing.id, {
-          version: currentRaw._version || quickEditListing.version || 1,
-          accepts_trade_in: qeTradeIn,
-          usd_price: usdVal != null && usdVal > 0 ? usdVal.toFixed(2) : null,
-        });
-      }
       await updateListingQuick(
         quickEditListing.id,
         {
           priceSdg: Number(qePrice) || quickEditListing.priceSdg,
           stockQty: quickEditListing.condition === 'new' ? Math.max(0, Number(qeStock) || 0) : undefined,
           usedAvailability: quickEditListing.condition === 'used' ? qeUsedAv : undefined,
+          ...(tradeInChanged ? { acceptsTradeIn: qeTradeIn } : {}),
+          ...(usdChanged ? { usdPrice: usdVal != null && usdVal > 0 ? usdVal : null } : {}),
         },
         { ar: me?.name || activeMerchantStore.name.ar, en: me?.name || activeMerchantStore.name.en }
       );
       setQuickEditListing(null);
       setQeState('idle');
-    } catch {
-      setQeState('failed');
+    } catch (err: any) {
+      if (err?.status === 409) {
+        setQeState('conflict');
+      } else {
+        setQeState('failed');
+      }
     }
   };
 
@@ -675,7 +681,7 @@ export function MerchantPortal() {
     );
   };
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sAddressAr.trim() || sPhone.replace(/\D/g, '').length < 9) {
       pushToast('error', {
@@ -684,7 +690,7 @@ export function MerchantPortal() {
       });
       return;
     }
-    updateStoreProfile(activeMerchantStore.id, {
+    const ok = await updateStoreProfile(activeMerchantStore.id, {
       city: activeMerchantStore.verificationStatus === 'verified' ? activeMerchantStore.city : sCity,
       address: { ar: sAddressAr.trim(), en: sAddressAr.trim() },
       openingHours: { ar: sHoursAr.trim(), en: sHoursAr.trim() },
@@ -695,7 +701,7 @@ export function MerchantPortal() {
       longitude: sLng.trim() ? Number(sLng) : null,
       acceptsTradeIn: sAcceptsTradeIn,
     });
-    setSettingsDirty(false);
+    if (ok) setSettingsDirty(false);
   };
 
   const handleAddStaff = (e: React.FormEvent) => {
@@ -1003,6 +1009,16 @@ export function MerchantPortal() {
                 : 'Sales Clerk'}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileNavOpen(false);
+            setServerModalOpen(true);
+          }}
+          className="w-full h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
+        >
+          {lang === 'ar' ? 'إعدادات اتصال الخادم' : 'Server Connection'}
+        </button>
         {session.authenticated && (
           <button
             type="button"
@@ -1017,7 +1033,7 @@ export function MerchantPortal() {
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-[#EEF3F0]">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 bg-white border-e border-slate-200 flex-col shrink-0 sticky top-0 h-screen">
         {SidebarContent}
@@ -1317,26 +1333,41 @@ export function MerchantPortal() {
                 </div>
 
                 {merchantSponsoredAds.length === 0 ? (
-                  <div className="bg-white p-10 rounded-2xl border border-dashed border-slate-300 text-center space-y-3">
-                    <div className="w-12 h-12 rounded-2xl bg-teal-50 text-[#0F6B5D] flex items-center justify-center mx-auto">
-                      <Megaphone className="w-6 h-6" />
+                  <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+                    <div className="relative h-44 sm:h-52 bg-[#EEF3F0] overflow-hidden">
+                      <img
+                        src={merchantAdsShowcase}
+                        alt={lang === 'ar' ? 'الإعلانات المموّلة على موبايلي' : 'Mobiely Sponsored Ads Showcase'}
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-slate-950/20 to-transparent flex items-end p-6">
+                        <div className="space-y-1 text-white max-w-lg">
+                          <h3 className="text-base font-bold">
+                            {lang === 'ar' ? 'ضاعف مبيعاتك بحملات موبايلي المموّلة' : 'Boost Store Visits with App-Open Ads'}
+                          </h3>
+                          <p className="text-xs text-emerald-100/95 leading-relaxed">
+                            {lang === 'ar'
+                              ? 'اختر هاتفاً من مخزونك أو روّج لمتجرك بالكامل لتظهر صورتك عند فتح تطبيق موبايلي للمشترين في ولايتك أو جميع ولايات السودان.'
+                              : 'Promote a featured listing or your storefront on app launch to reach high-intent buyers in your city or nationwide.'}
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {lang === 'ar' ? 'لا توجد حملات إعلانية مموّلة لمتجرك بعد' : 'No sponsored campaigns yet'}
-                    </h3>
-                    <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-                      {lang === 'ar'
-                        ? 'اختر هاتفاً من مخزونك أو روّج لمتجرك بالكامل لتظهر صورتك عند فتح تطبيق موبايلي للمشترين في ولايتك أو جميع ولايات السودان.'
-                        : 'Promote a featured listing or your storefront on app launch to reach high-intent buyers in your city or nationwide.'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setAdRequestOpen(true)}
-                      className="h-10 px-5 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <Plus className="w-4 h-4" />
-                      {lang === 'ar' ? 'ابدأ أول حملة إعلانية' : 'Launch First Campaign'}
-                    </button>
+                    <div className="p-5 flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-xs text-slate-600">
+                        {lang === 'ar'
+                          ? 'ابدأ من 75,000 ج.س لمدة 3 أيام مع إحصائيات مشاهدات ونقرات حية.'
+                          : 'Packages start at 75,000 SDG for 3 days with live impression & click tracking.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAdRequestOpen(true)}
+                        className="h-10 px-5 rounded-xl bg-[#0F6B5D] hover:bg-[#0B5348] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Plus className="w-4 h-4" />
+                        {lang === 'ar' ? 'ابدأ أول حملة إعلانية' : 'Launch First Campaign'}
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -1677,25 +1708,41 @@ export function MerchantPortal() {
               })()}
 
               {storeListings.length === 0 && activeMerchantStore.stats.views7d === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
-                  <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200 flex items-center justify-center text-[#0F6B5D] mx-auto">
-                    <Package className="w-6 h-6" />
+                <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+                  <div className="relative h-44 sm:h-52 bg-[#EEF3F0] overflow-hidden">
+                    <img
+                      src={merchantWelcomeHero}
+                      alt={lang === 'ar' ? 'ابدأ عرض هواتف متجرك على موبايلي' : 'Launch your phone catalog on Mobiely'}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/15 to-transparent flex items-end p-6">
+                      <div className="text-white space-y-1 max-w-lg">
+                        <h3 className="text-base sm:text-lg font-bold">
+                          {lang === 'ar' ? 'أطلق واجهة متجرك الرقمية على موبايلي' : 'Launch Your Digital Storefront on Mobiely'}
+                        </h3>
+                        <p className="text-xs text-emerald-100/95 leading-relaxed">
+                          {lang === 'ar'
+                            ? 'أضف أول هاتف جديد أو مستعمل ليبدأ العملاء في جميع ولايات السودان بمشاهدة عروضك والتواصل معك.'
+                            : 'Publish your first new or inspected used phone so customers across Sudan can discover your store and reach you.'}
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    {lang === 'ar' ? 'لا توجد إعلانات في مخزون متجرك بعد' : 'Your store inventory is empty'}
-                  </h3>
-                  <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-                    {lang === 'ar'
-                      ? 'أضف أول هاتف جديد أو مستعمل ليبدأ العملاء في جميع ولايات السودان بمشاهدة عروضك والتواصل معك.'
-                      : 'Publish your first new or inspected used phone so customers across Sudan can discover your store and reach you.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSection('create_listing')}
-                    className="h-10 px-5 rounded-xl bg-[#0F6B5D] text-white text-xs font-semibold hover:bg-[#0B5348]"
-                  >
-                    {lang === 'ar' ? '+ إضافة أول هاتف' : '+ Create First Listing'}
-                  </button>
+                  <div className="p-5 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-slate-600">
+                      {lang === 'ar'
+                        ? 'إضافة الهاتف تستغرق أقل من دقيقة واحدة مع صور واضحة وسعر بالجنيه أو الدولار.'
+                        : 'Adding a phone takes under a minute with clear photos and SDG or USD-pegged pricing.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSection('create_listing')}
+                      className="h-10 px-5 rounded-xl bg-[#0F6B5D] text-white text-xs font-semibold hover:bg-[#0B5348] inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      {lang === 'ar' ? 'إضافة أول هاتف' : 'Create First Listing'}
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <>
@@ -2148,9 +2195,12 @@ export function MerchantPortal() {
                       labelAr: 'يحتاج تصحيح',
                       labelEn: 'Needs Fix',
                       count: needsAttentionCount,
-                      active: invStatus === 'flagged' || invStatus === 'needs_correction',
+                      active:
+                        invStatus === ('needs_attention' as any) ||
+                        invStatus === 'flagged' ||
+                        invStatus === 'needs_correction',
                       onClick: () => {
-                        setInvStatus('flagged');
+                        setInvStatus('needs_attention' as any);
                         setInvStockFilter('all');
                       },
                     },
@@ -2435,7 +2485,7 @@ export function MerchantPortal() {
                       </table>
                     </div>
 
-                    {/* Mobile / Tablet Card Adaptation */}
+                    {/* Mobile / Tablet Card Adaptation (Full Parity with Desktop Stock Stepper, Views/Leads & Archive) */}
                     <div className="md:hidden divide-y divide-slate-100">
                       {filteredInventory.map((item) => (
                         <div key={item.id} className="p-4 space-y-3">
@@ -2452,13 +2502,64 @@ export function MerchantPortal() {
                               <p className="text-xs text-slate-500">
                                 {formatCondition(item.condition, lang)} · {item.storageGb} GB
                               </p>
-                              <p className="text-sm font-bold text-[#0F6B5D] font-mono-num mt-1">
-                                {formatSdg(item.priceSdg, lang)}
-                              </p>
+                              <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                                <p className="text-sm font-bold text-[#0F6B5D] font-mono-num">
+                                  {formatSdg(item.priceSdg, lang)}
+                                </p>
+                                <span className="inline-flex items-center gap-2 text-[11px] text-slate-500 font-mono-num">
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <Eye className="w-3 h-3 text-slate-400" />
+                                    {item.viewsCount ?? 0}
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5 text-[#0F6B5D] font-semibold">
+                                    <MessageSquare className="w-3 h-3" />
+                                    {item.contactClicks ?? 0}
+                                  </span>
+                                </span>
+                              </div>
                             </div>
                           </div>
+
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <PublicationStatusLabel status={item.publicationStatus} lang={lang} />
+                            <div className="flex items-center gap-2">
+                              <PublicationStatusLabel status={item.publicationStatus} lang={lang} />
+                              {item.condition === 'new' ? (
+                                <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 h-7 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    disabled={inlineStockBusyId === item.id || (item.stockQty ?? 0) <= 0}
+                                    onClick={() => handleInlineStockStep(item, -1)}
+                                    aria-label={lang === 'ar' ? 'إنقاص المخزون' : 'Decrease stock'}
+                                    className="w-7 h-full text-xs font-bold text-slate-700 hover:bg-slate-200/70 disabled:opacity-35"
+                                  >
+                                    −
+                                  </button>
+                                  <span className="px-2 text-[11px] font-bold font-mono-num text-slate-900">
+                                    {item.stockQty ?? 0}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={inlineStockBusyId === item.id}
+                                    onClick={() => handleInlineStockStep(item, 1)}
+                                    aria-label={lang === 'ar' ? 'زيادة المخزون' : 'Increase stock'}
+                                    className="w-7 h-full text-xs font-bold text-[#0F6B5D] hover:bg-teal-100/70 disabled:opacity-35"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              ) : (
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    item.usedAvailability === 'available'
+                                      ? 'bg-emerald-50 text-emerald-800'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  {formatUsedAvailability(item.usedAvailability ?? 'available', lang)}
+                                </span>
+                              )}
+                            </div>
+
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -2484,6 +2585,14 @@ export function MerchantPortal() {
                                 <Copy className="w-3.5 h-3.5" />
                               </button>
                               {renderStatusToggleButton(item, false)}
+                              <button
+                                type="button"
+                                onClick={() => setListingToArchive(item)}
+                                aria-label={lang === 'ar' ? 'أرشفة الإعلان' : 'Archive listing'}
+                                className="h-8 w-8 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 inline-flex items-center justify-center"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
                           {item.statusReason && (
@@ -3087,20 +3196,23 @@ export function MerchantPortal() {
                 <p className="font-bold flex items-center gap-1.5">
                   <AlertTriangle className="w-4 h-4 text-orange-700" />
                   {lang === 'ar'
-                    ? 'تعارض في التعديل: قام "مصعب الحسن" بتحديث هذا الإعلان للتو'
-                    : 'Update conflict: "Musab Al-Hassan" just updated this listing'}
+                    ? 'تعارض في التعديل: تم تحديث هذا الإعلان من جلسة أخرى للتو'
+                    : 'Update conflict: This listing was updated from another session'}
                 </p>
                 <p className="leading-relaxed">
                   {lang === 'ar'
-                    ? 'تغيّر السعر أو المخزون أثناء قيامك بالتعديل. يمكنك اعتماد القيمة الجديدة التي أدخلتها أو إلغاء التعديل لمراجعة أحدث حالة.'
-                    : 'Another team member updated this listing while you were editing. Review the latest values or confirm your update.'}
+                    ? 'تغيّر السعر أو المخزون أثناء قيامك بالتعديل. حدّث البيانات لمراجعة أحدث حالة ثم أعد الحفظ.'
+                    : 'The price or stock changed while you were editing. Refresh to see the latest values and save again.'}
                 </p>
                 <button
                   type="button"
-                  onClick={() => commitQuickEdit()}
+                  onClick={async () => {
+                    await refreshMerchantData();
+                    setQeState('idle');
+                  }}
                   className="h-8 px-3 rounded-lg bg-orange-700 text-white font-semibold"
                 >
-                  {lang === 'ar' ? 'اعتماد قيمتي الجديدة واستبدالها' : 'Confirm My Update'}
+                  {lang === 'ar' ? 'تحديث أحدث نسخة' : 'Refresh Latest Version'}
                 </button>
               </div>
             )}
@@ -3143,7 +3255,8 @@ export function MerchantPortal() {
                         <span className="line-through text-slate-400 font-mono-num">
                           {formatSdg(h.oldPriceSdg, lang)}
                         </span>{' '}
-                        ← <strong className="text-slate-900 font-mono-num">{formatSdg(h.newPriceSdg, lang)}</strong>
+                        {lang === 'ar' ? '←' : '→'}{' '}
+                        <strong className="text-slate-900 font-mono-num">{formatSdg(h.newPriceSdg, lang)}</strong>
                       </span>
                       <span className="text-slate-400">{tText(h.changedBy, lang)}</span>
                     </div>
@@ -3318,6 +3431,51 @@ export function MerchantPortal() {
               </div>
             </div>
 
+            {/* Live Impact Preview */}
+            {(() => {
+              const roundTo = Math.max(1, Number(bulkRoundTo) || 1000);
+              const scoped = storeListings.filter(
+                (l) => bulkCondition === 'all' || l.condition === bulkCondition
+              );
+              const previews = scoped
+                .map((l) => {
+                  let rawNew: number | null = null;
+                  if (bulkMode === 'percent') {
+                    const pct = Number(bulkPercent);
+                    if (!Number.isNaN(pct)) rawNew = l.priceSdg * (1 + pct / 100);
+                  } else {
+                    const rate = Number(bulkUsdRate);
+                    if (l.usdPrice && l.usdPrice > 0 && rate > 0) rawNew = l.usdPrice * rate;
+                  }
+                  if (rawNew === null) return null;
+                  const nextPrice = Math.max(roundTo, Math.round(rawNew / roundTo) * roundTo);
+                  return { listing: l, nextPrice };
+                })
+                .filter((x): x is { listing: Listing; nextPrice: number } => Boolean(x));
+              return (
+                <div className="p-3 rounded-xl bg-[#EEF3F0]/80 border border-emerald-200/70 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800">
+                      {lang === 'ar' ? 'معاينة التغيير قبل التطبيق' : 'Live Impact Preview'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-white border border-emerald-200 text-[11px] font-bold text-[#0F6B5D] tabular-nums">
+                      {lang === 'ar' ? `${previews.length} هاتف سيتأثر` : `${previews.length} listings affected`}
+                    </span>
+                  </div>
+                  {previews.slice(0, 3).map(({ listing: l, nextPrice }) => (
+                    <div key={l.id} className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="truncate text-slate-700">{l.model} ({l.storageGb}GB)</span>
+                      <span className="shrink-0 font-mono-num">
+                        <span className="line-through text-slate-400">{formatSdg(l.priceSdg, lang)}</span>{' '}
+                        {lang === 'ar' ? '←' : '→'}{' '}
+                        <strong className="text-[#0F6B5D]">{formatSdg(nextPrice, lang)}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
@@ -3346,8 +3504,14 @@ export function MerchantPortal() {
 
       {/* Printable Store QR Code Poster Modal */}
       {qrModalOpen && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-[1px]">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 text-center">
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-[1px]"
+          onClick={() => setQrModalOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-5 text-center"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-[#0F6B5D]">
                 {lang === 'ar' ? 'ملصق متجرك الموثّق' : 'Verified Store Poster'}
@@ -3357,7 +3521,10 @@ export function MerchantPortal() {
               </button>
             </div>
 
-            <div className="p-6 rounded-2xl border-2 border-[#0F6B5D] bg-gradient-to-b from-teal-50/50 to-white space-y-3">
+            <div
+              id="qr-print-sheet"
+              className="p-6 rounded-2xl border-2 border-[#0F6B5D] bg-gradient-to-b from-teal-50/50 to-white space-y-3"
+            >
               <p className="text-xs font-bold text-[#0F6B5D] tracking-wide">
                 {lang === 'ar' ? 'موبايلي · Mobiely' : 'Mobiely · موبايلي'}
               </p>
@@ -3393,6 +3560,17 @@ export function MerchantPortal() {
                 <Copy className="w-4 h-4 text-[#0F6B5D]" />
                 {lang === 'ar' ? 'نسخ الرابط' : 'Copy Link'}
               </button>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `${tText(activeMerchantStore.name, lang)} — ${storePublicUrl}`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-10 px-3.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold flex items-center gap-1.5"
+              >
+                <MessageSquare className="w-4 h-4 text-emerald-700" />
+                {lang === 'ar' ? 'واتساب' : 'WhatsApp'}
+              </a>
               {qrDataUrl && (
                 <a
                   href={qrDataUrl}
@@ -3533,6 +3711,11 @@ export function MerchantPortal() {
           </button>
         </nav>
       )}
+      <ServerConnectionModal
+        open={serverModalOpen}
+        lang={lang}
+        onClose={() => setServerModalOpen(false)}
+      />
     </div>
   );
 }

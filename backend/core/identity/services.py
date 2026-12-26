@@ -57,15 +57,28 @@ def session_data(actor):
 def issue_otp(user, purpose, channel):
     backend = settings.OTP_DELIVERY_BACKEND
     require(bool(backend), "DELIVERY_UNAVAILABLE", 503)
+    cutoff = timezone.now() - timedelta(seconds=60)
     recent = OTPChallenge.objects.filter(
         user=user,
         purpose=purpose,
         channel=channel,
-        created_at__gt=timezone.now() - timedelta(seconds=60),
+        created_at__gt=cutoff,
     )
     require(not recent.exists(), "THROTTLED", 429)
     destination = user.email if channel == "email" else user.account.phone
     require(bool(destination), "CONTACT_REQUIRED")
+    dest_filter = (
+        {"user__email__iexact": destination}
+        if channel == "email"
+        else {"user__account__phone": destination}
+    )
+    dest_recent = OTPChallenge.objects.filter(
+        purpose=purpose,
+        channel=channel,
+        created_at__gt=cutoff,
+        **dest_filter,
+    )
+    require(not dest_recent.exists(), "THROTTLED", 429)
     code = f"{secrets.randbelow(1000000):06d}"
     OTPChallenge.objects.filter(
         user=user, purpose=purpose, channel=channel, consumed=False
@@ -243,7 +256,9 @@ def login_google(data):
         record(account.user, "identity.google_login", account.user.pk)
         return account.user
 
-    # Link to an existing non-superuser account only when email is already verified
+    # Link to an existing non-admin account only when email is verified and no Google identity is already linked
+    from core.operations.models import RoleAssignment
+
     account = (
         Account.objects.select_related("user")
         .filter(
@@ -255,6 +270,12 @@ def login_google(data):
         .first()
     )
     if account:
+        require(
+            not RoleAssignment.objects.filter(user=account.user).exists(),
+            "INVALID_CREDENTIALS",
+            401,
+        )
+        require(not account.google_sub, "INVALID_CREDENTIALS", 401)
         account.google_sub = sub
         account.save(update_fields=["google_sub"])
         record(account.user, "identity.google_linked", account.user.pk)

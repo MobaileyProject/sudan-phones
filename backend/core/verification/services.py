@@ -138,7 +138,14 @@ def decide(actor, verification_id, data, actor_ip=None):
     store = Store.objects.select_for_update().get(pk=target.store_id)
     require_admin(actor, "verify_stores", lock=True)
     verification = Verification.objects.select_for_update().get(pk=verification_id)
-    require(store.owner_id != actor.pk, "SELF_REVIEW_FORBIDDEN", 403)
+    from core.stores.models import Membership
+
+    require(
+        store.owner_id != actor.pk
+        and not Membership.objects.filter(store_id=store.pk, user_id=actor.pk).exists(),
+        "SELF_REVIEW_FORBIDDEN",
+        403,
+    )
     if verification.request_type == "reverification":
         require(
             verification.status == "pending_verification"

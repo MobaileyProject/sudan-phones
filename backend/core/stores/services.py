@@ -42,6 +42,14 @@ def update_profile(actor, data):
 @transaction.atomic
 def update_settings(actor, data):
     store = member_store(actor, owner=True, lock=True)
+    require(
+        getattr(actor, "account", None) and actor.account.phone_verified,
+        "PHONE_NOT_VERIFIED",
+        403,
+    )
+    if store.status == "pending_verification":
+        locked_fields = {"phone", "whatsapp", "address"} & set(data.keys())
+        require(not locked_fields, "PROFILE_LOCKED", 409)
     for key, value in data.items():
         setattr(store, key, value)
     store.version += 1
@@ -91,28 +99,55 @@ def _unique_invite_code():
 @transaction.atomic
 def add_staff(actor, data):
     from core.identity.models import Account
+    from core.operations.models import RoleAssignment
 
     store = member_store(actor, owner=True, lock=True)
+    require(
+        getattr(actor, "account", None) and actor.account.phone_verified,
+        "PHONE_NOT_VERIFIED",
+        403,
+    )
     display_name = (data.get("name") or "").strip()
     role = data.get("role", "staff")
     invite_code = _unique_invite_code()
     if data.get("user_id"):
         user = (
             get_user_model()
-            .objects.filter(pk=data["user_id"], is_active=True)
+            .objects.filter(pk=data["user_id"], is_active=True, is_superuser=False)
             .first()
         )
         require(user is not None, "NOT_FOUND", 404)
+        require(
+            not RoleAssignment.objects.filter(user=user).exists(),
+            "FORBIDDEN",
+            403,
+        )
+        require(
+            not Membership.objects.filter(user=user).exists(),
+            "MEMBERSHIP_EXISTS",
+            409,
+        )
         account = Account.objects.filter(user=user).first()
         phone_val = account.phone if account else ""
     else:
         phone_val = data["phone"]
         account = (
             Account.objects.select_related("user")
-            .filter(phone=phone_val, phone_verified=True, user__is_active=True)
+            .filter(
+                phone=phone_val,
+                phone_verified=True,
+                user__is_active=True,
+                user__is_superuser=False,
+            )
             .first()
         )
         user = account.user if account else None
+        if user is not None:
+            require(
+                not RoleAssignment.objects.filter(user=user).exists(),
+                "FORBIDDEN",
+                403,
+            )
         if user is None and Membership.objects.filter(store=store, phone=phone_val).exists():
             raise DomainError("MEMBERSHIP_EXISTS", 409)
     try:

@@ -511,10 +511,18 @@ class MerchantAdRequestInput(StrictSerializer):
     target_city = serializers.CharField(max_length=32, required=False, default="all")
     duration_days = serializers.IntegerField(min_value=1, max_value=60, default=7)
     paid_amount_sdg = serializers.DecimalField(
-        max_digits=14, decimal_places=2, required=False, allow_null=True
+        max_digits=14, decimal_places=2, min_value=0, required=False, allow_null=True
     )
     payment_ref = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
     image_url = serializers.CharField(max_length=500, allow_blank=True, required=False, default="")
+
+    def validate_image_url(self, value):
+        cleaned = (value or "").strip()
+        if cleaned and not (
+            cleaned.startswith("/") or cleaned.startswith("https://") or cleaned.startswith("http://")
+        ):
+            raise serializers.ValidationError("Image URL must be an https:// URL or relative path.")
+        return cleaned
 
 
 class AdminAdInput(StrictSerializer):
@@ -536,7 +544,7 @@ class AdminAdInput(StrictSerializer):
     priority = serializers.IntegerField(min_value=1, max_value=100, default=50)
     skip_delay_sec = serializers.IntegerField(min_value=0, max_value=30, default=3)
     paid_amount_sdg = serializers.DecimalField(
-        max_digits=14, decimal_places=2, required=False, default=0
+        max_digits=14, decimal_places=2, min_value=0, required=False, default=0
     )
     payment_status = serializers.ChoiceField(
         choices=["paid", "pending", "invoiced"], default="paid"
@@ -544,6 +552,14 @@ class AdminAdInput(StrictSerializer):
     payment_ref = serializers.CharField(max_length=100, allow_blank=True, required=False, default="")
     starts_at = serializers.CharField(max_length=32, required=False, allow_blank=True)
     ends_at = serializers.CharField(max_length=32, required=False, allow_blank=True)
+
+    def validate_image_url(self, value):
+        cleaned = (value or "").strip()
+        if cleaned and not (
+            cleaned.startswith("/") or cleaned.startswith("https://") or cleaned.startswith("http://")
+        ):
+            raise serializers.ValidationError("Image URL must be an https:// URL or relative path.")
+        return cleaned
 
 
 class AdminAdPatchInput(StrictSerializer):
@@ -565,7 +581,7 @@ class AdminAdPatchInput(StrictSerializer):
     priority = serializers.IntegerField(min_value=1, max_value=100, required=False)
     skip_delay_sec = serializers.IntegerField(min_value=0, max_value=30, required=False)
     paid_amount_sdg = serializers.DecimalField(
-        max_digits=14, decimal_places=2, required=False
+        max_digits=14, decimal_places=2, min_value=0, required=False
     )
     payment_status = serializers.ChoiceField(
         choices=["paid", "pending", "invoiced"], required=False
@@ -573,6 +589,14 @@ class AdminAdPatchInput(StrictSerializer):
     payment_ref = serializers.CharField(max_length=100, allow_blank=True, required=False)
     starts_at = serializers.CharField(max_length=32, required=False, allow_blank=True)
     ends_at = serializers.CharField(max_length=32, required=False, allow_blank=True)
+
+    def validate_image_url(self, value):
+        cleaned = (value or "").strip()
+        if cleaned and not (
+            cleaned.startswith("/") or cleaned.startswith("https://") or cleaned.startswith("http://")
+        ):
+            raise serializers.ValidationError("Image URL must be an https:// URL or relative path.")
+        return cleaned
 
 
 class PushTokenInput(StrictSerializer):

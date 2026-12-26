@@ -360,6 +360,7 @@ def update_listing(actor, listing_id, data, key, operation):
         .first()
     )
     require(listing is not None, "NOT_FOUND", 404)
+    require(listing.status != "removed", "REMOVED_LISTING", 409)
     if operation != "edit" or "version" in data:
         require("version" in data and listing.version == data["version"], "STALE_VERSION", 409)
     allowed = {
@@ -573,7 +574,14 @@ def moderate(actor, listing_id, data, actor_ip=None):
     store = Store.objects.select_for_update().get(pk=target.store_id)
     require_admin(actor, "moderate_listings", lock=True)
     listing = Listing.objects.select_for_update().get(pk=listing_id)
-    require(store.owner_id != actor.pk, "SELF_REVIEW_FORBIDDEN", 403)
+    from core.stores.models import Membership
+
+    require(
+        store.owner_id != actor.pk
+        and not Membership.objects.filter(store_id=store.pk, user_id=actor.pk).exists(),
+        "SELF_REVIEW_FORBIDDEN",
+        403,
+    )
     require(listing.version == data["version"], "STALE_VERSION", 409)
     action = data["action"]
     if action == "suspend_store":
@@ -639,6 +647,7 @@ def duplicate_listing(actor, listing_id):
         .first()
     )
     require(source is not None, "NOT_FOUND", 404)
+    require(source.moderation != "flagged", "FLAGGED_LISTING", 409)
     cloned = Listing.objects.create(
         store=store,
         variant=source.variant,
@@ -662,7 +671,7 @@ def duplicate_listing(actor, listing_id):
         used_checklist=source.used_checklist,
         featured=False,
         status=source.status,
-        moderation="approved" if source.status == "published" else "pending",
+        moderation="pending",
         published_at=timezone.now() if source.status == "published" else None,
     )
     if cloned.condition == "used":

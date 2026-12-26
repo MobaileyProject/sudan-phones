@@ -179,6 +179,7 @@ export function UnifiedMessagesView({
     if (!activeThread || sending) return;
     const text = (overrideText ?? replyDraft).trim();
     if (!text) return;
+    const previousDraft = replyDraft;
     setSending(true);
     if (!overrideText) setReplyDraft('');
     try {
@@ -216,9 +217,10 @@ export function UnifiedMessagesView({
       await refreshMessagingAndNotifications();
       onNotificationsChanged?.();
     } catch (err: any) {
+      if (!overrideText) setReplyDraft(previousDraft);
       pushToast('error', {
-        ar: err?.message || 'تعذر إرسال الرسالة.',
-        en: err?.message || 'Failed to send message.',
+        ar: err?.message || 'تعذر إرسال الرسالة. تم حفظ مسودتك لإعادة المحاولة.',
+        en: err?.message || 'Failed to send message. Your draft was preserved.',
       });
     } finally {
       setSending(false);
@@ -248,7 +250,9 @@ export function UnifiedMessagesView({
                   setReplyDraft('');
                 }}
                 aria-label={lang === 'ar' ? 'العودة إلى الرسائل' : 'Back to messages'}
-                className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors shrink-0"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition-colors shrink-0 ${
+                  mode === 'merchant' && !embeddedInCustomerApp ? 'lg:hidden' : ''
+                }`}
               >
                 {lang === 'ar' ? (
                   <ArrowRight className="w-5 h-5" />
@@ -354,9 +358,14 @@ export function UnifiedMessagesView({
                 <button
                   key={qr}
                   type="button"
-                  onClick={() => handleSend(qr)}
+                  onClick={() => setReplyDraft(qr)}
                   disabled={sending}
-                  className="h-8 px-3 rounded-lg border border-slate-200 hover:border-[#0F6B5D] bg-slate-50 text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors"
+                  title={
+                    lang === 'ar'
+                      ? 'اضغط لإدراج الرد في مربع الكتابة وتعديله قبل الإرسال'
+                      : 'Click to insert into composer and edit before sending'
+                  }
+                  className="h-8 px-3 rounded-lg border border-slate-200 hover:border-[#0F6B5D] hover:bg-teal-50/50 bg-slate-50 text-[11px] font-medium text-slate-700 whitespace-nowrap shrink-0 transition-colors"
                 >
                   {qr}
                 </button>

@@ -38,37 +38,49 @@ import {
 import { usePrototype } from '../../store/PrototypeContext';
 import { ConfirmDialog, SafeImage } from '../../components/DesignSystem';
 import { AppOpenAdOverlay } from '../customer/AppOpenAdOverlay';
+import nileIphonePoster from '../../assets/images/nile_iphone_ad_1795533298478.jpg';
+import galaxyPoster from '../../assets/images/galaxy_store_ad_1795533259928.jpg';
+import iphoneStudio from '../../assets/images/phone_iphone_15_pro_1795165420234.jpg';
+import xiaomiStudio from '../../assets/images/phone_xiaomi_midrange_1795165422645.jpg';
+import storefrontSudan from '../../assets/images/storefront_sudan_mobile_shop_1795165421628.jpg';
+import merchantAdsShowcase from '../../assets/images/merchant_ads_showcase.jpg';
 
 const PRESET_AD_IMAGES = [
+  {
+    id: 'mobiely_studio',
+    labelAr: 'بوستر موبايلي المموّل',
+    labelEn: 'Mobiely Studio Showcase',
+    url: merchantAdsShowcase,
+  },
   {
     id: 'nile_iphone_poster',
     labelAr: 'بوستر آيفون 15 برو',
     labelEn: 'iPhone 15 Pro Poster',
-    url: '/src/assets/images/nile_iphone_ad_1795533298478.jpg',
+    url: nileIphonePoster,
   },
   {
     id: 'galaxy_poster',
     labelAr: 'بوستر جالكسي S24',
     labelEn: 'Galaxy S24 Poster',
-    url: '/src/assets/images/galaxy_store_ad_1795533259928.jpg',
+    url: galaxyPoster,
   },
   {
     id: 'iphone',
     labelAr: 'آيفون 15 برو',
     labelEn: 'iPhone 15 Pro',
-    url: '/src/assets/images/phone_iphone_15_pro_1795165420234.jpg',
+    url: iphoneStudio,
   },
   {
     id: 'xiaomi',
     labelAr: 'شاومي / فئة اقتصادية',
     labelEn: 'Xiaomi / Value',
-    url: '/src/assets/images/phone_xiaomi_midrange_1795165422645.jpg',
+    url: xiaomiStudio,
   },
   {
     id: 'storefront',
     labelAr: 'واجهة متجر هواتف',
     labelEn: 'Phone Storefront',
-    url: '/src/assets/images/storefront_sudan_mobile_shop_1795165421628.jpg',
+    url: storefrontSudan,
   },
 ];
 

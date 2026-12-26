@@ -9,6 +9,26 @@
     --brand-primary-hover: #0B5348;
     --brand-tint: #ECFDF5;
     --admin-primary: #1D4ED8;
+    /* Shared semantic surface tokens so components like RealStoreMapPicker style cleanly outside .auth-theme */
+    --bg: #FFFFFF;
+    --surface: #F4F7F5;
+    --field: #F1F6F3;
+    --field-hover: #E9F1EC;
+    --field-focus: #FFFFFF;
+    --border: rgba(31, 74, 51, 0.16);
+    --border-subtle: rgba(31, 74, 51, 0.09);
+    --border-strong: rgba(31, 74, 51, 0.28);
+    --border-focus: #0F6B5D;
+    --heading: #0F172A;
+    --text: #1B2E24;
+    --text-secondary: #53665B;
+    --placeholder: #73877C;
+    --brand: #0F6B5D;
+    --on-brand: #FFFFFF;
+    --danger: #D9383A;
+    --danger-bg: rgba(217, 56, 58, 0.08);
+    --success: #0F6B5D;
+    --success-bg: rgba(15, 107, 93, 0.1);
   }
 
   html[lang="ar"] {
@@ -72,7 +92,12 @@
 }
 
 /* Subtle custom scrollbars for phone preview & workspace tables */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.32) transparent;
+}
 .thin-scroll::-webkit-scrollbar {
+  display: block;
   width: 5px;
   height: 5px;
 }
@@ -85,6 +110,28 @@
 }
 .thin-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.48);
+}
+
+/* Isolate printable Merchant QR Poster cleanly during window.print() */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #qr-print-sheet,
+  #qr-print-sheet * {
+    visibility: visible !important;
+  }
+  #qr-print-sheet {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    padding: 32px !important;
+    background: #FFFFFF !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
 }
 
 /* Reduced motion support */
