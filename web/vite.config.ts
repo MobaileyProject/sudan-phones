@@ -15,8 +15,16 @@ const VITE_BUNDLED_IMAGES = new Set([
 
 export default defineConfig(() => {
   const rootDir = import.meta.dirname;
+  const googleServicesPath = path.resolve(rootDir, 'android/app/google-services.json');
+  const hasFirebaseAndroidConfig =
+    fs.existsSync(googleServicesPath) && fs.statSync(googleServicesPath).size > 2;
   return {
     base: process.env.VITE_BASE_PATH || './',
+    define: {
+      __MOBIELY_HAS_FIREBASE__: JSON.stringify(
+        process.env.VITE_ENABLE_FCM_PUSH === 'true' || hasFirebaseAndroidConfig
+      ),
+    },
     plugins: [
       react(),
       tailwindcss(),
