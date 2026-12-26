@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
   Building2,
   Check,
   CheckCircle2,
@@ -172,6 +173,8 @@ export function AdminPortal() {
   const [dirSuspendStore, setDirSuspendStore] = useState<Store | null>(null);
   const [dirSuspendReason, setDirSuspendReason] = useState('');
   const [commandOpen, setCommandOpen] = useState(false);
+  const [opsBellOpen, setOpsBellOpen] = useState(false);
+  const [auditPage, setAuditPage] = useState(1);
   const [docZoomScale, setDocZoomScale] = useState(1);
   const [docRotation, setDocRotation] = useState(0);
 
@@ -901,7 +904,7 @@ export function AdminPortal() {
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              aria-label="Open admin menu"
+              aria-label={lang === 'ar' ? 'فتح قائمة الإدارة' : 'Open admin menu'}
               className="lg:hidden w-9 h-9 rounded-lg border border-slate-200 flex items-center justify-center text-slate-700"
             >
               <Menu className="w-4 h-4" />
@@ -917,6 +920,110 @@ export function AdminPortal() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Operations Alert Bell Popover */}
+            {(() => {
+              const totalAlerts =
+                pendingApplicationsCount +
+                openCustomerReports.length +
+                pendingSponsoredAdsCount +
+                pendingDualCount;
+              return (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setOpsBellOpen((o) => !o)}
+                    aria-label={lang === 'ar' ? 'تنبيهات العمليات' : 'Operations alerts'}
+                    className="relative h-9 w-9 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 flex items-center justify-center transition-colors"
+                  >
+                    <Bell className="w-4 h-4 text-blue-700" />
+                    {totalAlerts > 0 && (
+                      <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+                        {totalAlerts > 99 ? '99+' : totalAlerts}
+                      </span>
+                    )}
+                  </button>
+                  {opsBellOpen && (
+                    <>
+                      <div className="fixed inset-0 z-30" onClick={() => setOpsBellOpen(false)} />
+                      <div className="absolute end-0 mt-2 w-80 bg-white border border-slate-200 rounded-2xl shadow-2xl z-40 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                          <span className="text-xs font-bold text-slate-900">
+                            {lang === 'ar' ? 'مركز التنبيهات الفورية' : 'Operations Alert Center'}
+                          </span>
+                          <span className="text-[11px] font-bold text-blue-700 font-mono-num">
+                            {totalAlerts}
+                          </span>
+                        </div>
+                        <div className="divide-y divide-slate-100 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQStatus('submitted');
+                              setSection('verification');
+                              setOpsBellOpen(false);
+                            }}
+                            className="w-full px-4 py-3 hover:bg-blue-50/50 flex items-center justify-between gap-2 text-start"
+                          >
+                            <span className="font-semibold text-slate-800">
+                              {lang === 'ar' ? 'طلبات توثيق المتاجر' : 'Store Verification Queue'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold font-mono-num text-[11px]">
+                              {pendingApplicationsCount}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setModTab('reports');
+                              setSection('moderation');
+                              setOpsBellOpen(false);
+                            }}
+                            className="w-full px-4 py-3 hover:bg-blue-50/50 flex items-center justify-between gap-2 text-start"
+                          >
+                            <span className="font-semibold text-slate-800">
+                              {lang === 'ar' ? 'بلاغات العملاء المفتوحة' : 'Open Customer Reports'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold font-mono-num text-[11px]">
+                              {openCustomerReports.length}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSection('ads');
+                              setOpsBellOpen(false);
+                            }}
+                            className="w-full px-4 py-3 hover:bg-blue-50/50 flex items-center justify-between gap-2 text-start"
+                          >
+                            <span className="font-semibold text-slate-800">
+                              {lang === 'ar' ? 'طلبات إعلانات بانتظار الدفع/التفعيل' : 'Pending Sponsored Ad Requests'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold font-mono-num text-[11px]">
+                              {pendingSponsoredAdsCount}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSection('audit');
+                              setOpsBellOpen(false);
+                            }}
+                            className="w-full px-4 py-3 hover:bg-blue-50/50 flex items-center justify-between gap-2 text-start"
+                          >
+                            <span className="font-semibold text-slate-800">
+                              {lang === 'ar' ? 'طلبات الموافقة المزدوجة' : 'Pending Dual Approvals'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 font-bold font-mono-num text-[11px]">
+                              {pendingDualCount}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
@@ -947,7 +1054,7 @@ export function AdminPortal() {
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-4 lg:p-6 pb-24 lg:pb-6 max-w-6xl w-full mx-auto">
           {/* FOUNDER OVERVIEW */}
           {section === 'overview' && (
             <div className="space-y-6">
@@ -1745,46 +1852,63 @@ export function AdminPortal() {
                         ))}
                       </div>
 
-                      {/* A-04 Verification Decision Buttons */}
-                      <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDecisionModal('approved');
-                            setDecisionNote(
-                              lang === 'ar'
-                                ? 'تم التحقق من الهوية القومية واللافتة الخارجية للمتجر الفعلي.'
-                                : 'National ID and physical storefront evidence verified.'
-                            );
-                          }}
-                          className="h-10 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5"
-                        >
-                          <ShieldCheck className="w-4 h-4" />
-                          {lang === 'ar' ? 'اعتماد وتوثيق المتجر' : 'Approve & Verify Store'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDecisionModal('changes_requested');
-                            setDecisionNote('');
-                          }}
-                          className="h-10 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5"
-                        >
-                          <AlertTriangle className="w-4 h-4" />
-                          {lang === 'ar' ? 'طلب تعديلات' : 'Request Changes'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDecisionModal('rejected');
-                            setDecisionNote('');
-                          }}
-                          className="h-10 px-4 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-semibold flex items-center gap-1.5"
-                        >
-                          <XCircle className="w-4 h-4" />
-                          {lang === 'ar' ? 'رفض الطلب' : 'Reject Application'}
-                        </button>
-                      </div>
+                      {/* A-04 Verification Decision Buttons (Checklist Enforced for Approval) */}
+                      {(() => {
+                        const allChecked = Boolean(
+                          checklist.id_clear && checklist.name_matches && checklist.storefront_real
+                        );
+                        return (
+                          <div className="space-y-2 pt-3 border-t border-slate-100">
+                            {!allChecked && (
+                              <p className="text-[11px] text-amber-800 font-medium">
+                                {lang === 'ar'
+                                  ? 'أكمل بنود قائمة التحقق الثلاثة أعلاه (أو اضغط "تحديد الكل") لتفعيل زر اعتماد المتجر.'
+                                  : 'Complete the 3 verification checklist items above (or click "Check all") to enable store approval.'}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <button
+                                type="button"
+                                disabled={!allChecked}
+                                onClick={() => {
+                                  setDecisionModal('approved');
+                                  setDecisionNote(
+                                    lang === 'ar'
+                                      ? 'تم التحقق من الهوية القومية واللافتة الخارجية للمتجر الفعلي.'
+                                      : 'National ID and physical storefront evidence verified.'
+                                  );
+                                }}
+                                className="h-10 px-5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold flex items-center gap-1.5"
+                              >
+                                <ShieldCheck className="w-4 h-4" />
+                                {lang === 'ar' ? 'اعتماد وتوثيق المتجر' : 'Approve & Verify Store'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDecisionModal('changes_requested');
+                                  setDecisionNote('');
+                                }}
+                                className="h-10 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5"
+                              >
+                                <AlertTriangle className="w-4 h-4" />
+                                {lang === 'ar' ? 'طلب تعديلات' : 'Request Changes'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDecisionModal('rejected');
+                                  setDecisionNote('');
+                                }}
+                                className="h-10 px-4 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-800 text-xs font-semibold flex items-center gap-1.5"
+                              >
+                                <XCircle className="w-4 h-4" />
+                                {lang === 'ar' ? 'رفض الطلب' : 'Reject Application'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Review History */}
                       {selectedStore.reviewHistory.length > 0 && (
@@ -2543,7 +2667,7 @@ export function AdminPortal() {
                             <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-200">
                               {lang === 'ar' ? 'الموافق الثاني: ' : 'Second Approver: '}
                               <strong>{req.secondApproverName ? tText(req.secondApproverName, lang) : ''}</strong> ·{' '}
-                              <LtrValue>{req.resolvedAt}</LtrValue>
+                              <span className="tabular-nums">{formatHumanTimestamp(req.resolvedAt, lang)}</span>
                             </p>
                           )}
                         </div>
@@ -2620,7 +2744,7 @@ export function AdminPortal() {
                           ? 'لا توجد سجلات تدقيق مطابقة للفلاتر الحالية.'
                           : 'No audit log entries match the current filters.'}
                       </div>
-                    ) : filteredAudits.map((log) => {
+                    ) : filteredAudits.slice((auditPage - 1) * 25, auditPage * 25).map((log) => {
                       const expanded = expandedAuditId === log.id;
                       const act = formatAuditAction(log.action, lang);
                       return (
@@ -2658,6 +2782,35 @@ export function AdminPortal() {
                       );
                     })}
                   </div>
+                  {filteredAudits.length > 25 && (
+                    <div className="px-4 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between text-xs">
+                      <span className="text-slate-500 tabular-nums">
+                        {lang === 'ar'
+                          ? `صفحة ${auditPage} من ${Math.ceil(filteredAudits.length / 25)} (${filteredAudits.length} سجل)`
+                          : `Page ${auditPage} of ${Math.ceil(filteredAudits.length / 25)} (${filteredAudits.length} entries)`}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={auditPage <= 1}
+                          onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                          className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold disabled:opacity-40"
+                        >
+                          {lang === 'ar' ? 'السابق' : 'Prev'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={auditPage >= Math.ceil(filteredAudits.length / 25)}
+                          onClick={() =>
+                            setAuditPage((p) => Math.min(Math.ceil(filteredAudits.length / 25), p + 1))
+                          }
+                          className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold disabled:opacity-40"
+                        >
+                          {lang === 'ar' ? 'التالي' : 'Next'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )
@@ -2690,7 +2843,7 @@ export function AdminPortal() {
                   <button
                     type="button"
                     onClick={() => setDocZoomScale((s) => Math.max(0.5, Number((s - 0.25).toFixed(2))))}
-                    aria-label="Zoom out"
+                    aria-label={lang === 'ar' ? 'تصغير' : 'Zoom out'}
                     className="h-9 w-9 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
                   >
                     <ZoomOut className="w-4 h-4" />
@@ -2705,7 +2858,7 @@ export function AdminPortal() {
                   <button
                     type="button"
                     onClick={() => setDocZoomScale((s) => Math.min(3, Number((s + 0.25).toFixed(2))))}
-                    aria-label="Zoom in"
+                    aria-label={lang === 'ar' ? 'تكبير' : 'Zoom in'}
                     className="h-9 w-9 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
                   >
                     <ZoomIn className="w-4 h-4" />
@@ -2713,11 +2866,11 @@ export function AdminPortal() {
                   <button
                     type="button"
                     onClick={() => setDocRotation((r) => (r + 90) % 360)}
-                    aria-label="Rotate 90 degrees"
+                    aria-label={lang === 'ar' ? 'تدوير 90 درجة' : 'Rotate 90 degrees'}
                     className="h-9 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs inline-flex items-center gap-1"
                   >
                     <RotateCw className="w-4 h-4" />
-                    <span>90°</span>
+                    <span dir="ltr">90°</span>
                   </button>
                 </>
               )}
@@ -2734,7 +2887,7 @@ export function AdminPortal() {
               <button
                 type="button"
                 onClick={() => setZoomDoc(null)}
-                aria-label="Close document preview"
+                aria-label={lang === 'ar' ? 'إغلاق معاينة المستند' : 'Close document preview'}
                 className="w-9 h-9 rounded-lg bg-white/15 hover:bg-white/25 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
@@ -3094,6 +3247,50 @@ export function AdminPortal() {
           </label>
         </div>
       </ConfirmDialog>
+
+      {/* Admin Mobile Bottom Quick-Nav Dock */}
+      <nav
+        aria-label={lang === 'ar' ? 'التنقل السريع للإدارة' : 'Admin quick navigation'}
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 pt-1.5 pb-[calc(0.35rem+env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
+      >
+        {(
+          [
+            { id: 'overview', ar: 'الرئيسية', en: 'Overview', icon: LayoutGrid },
+            { id: 'verification', ar: 'التوثيق', en: 'Verify', icon: FileSearch, badge: pendingApplicationsCount },
+            { id: 'moderation', ar: 'البلاغات', en: 'Reports', icon: Flag, badge: openCustomerReports.length },
+            { id: 'stores', ar: 'المتاجر', en: 'Stores', icon: Building2 },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = section === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setSection(tab.id)}
+              className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold transition-colors ${
+                active ? 'text-blue-700 bg-blue-50' : 'text-slate-500'
+              }`}
+            >
+              <Icon className="w-4 h-4 mb-0.5" />
+              <span className="truncate">{lang === 'ar' ? tab.ar : tab.en}</span>
+              {'badge' in tab && tab.badge > 0 && (
+                <span className="absolute top-0.5 end-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold font-mono-num flex items-center justify-center">
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold text-slate-500"
+        >
+          <Menu className="w-4 h-4 mb-0.5" />
+          <span>{lang === 'ar' ? 'المزيد' : 'More'}</span>
+        </button>
+      </nav>
 
       {/* Global Admin Quick-Jump Command Palette (Ctrl+K) */}
       <QuickCommandModal

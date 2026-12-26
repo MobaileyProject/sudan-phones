@@ -1,8 +1,10 @@
 from datetime import timedelta
+import hashlib
 import secrets
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.hashers import check_password, make_password
+from django.core.cache import cache
 from django.db import transaction, IntegrityError
 from django.db.models import Q
 from django.utils import timezone
@@ -79,6 +81,14 @@ def issue_otp(user, purpose, channel):
         **dest_filter,
     )
     require(not dest_recent.exists(), "THROTTLED", 429)
+    # Hourly per-destination cap prevents prolonged OTP pumping across rotating IPs
+    hourly_count = OTPChallenge.objects.filter(
+        purpose=purpose,
+        channel=channel,
+        created_at__gt=timezone.now() - timedelta(hours=1),
+        **dest_filter,
+    ).count()
+    require(hourly_count < 5, "THROTTLED", 429)
     code = f"{secrets.randbelow(1000000):06d}"
     OTPChallenge.objects.filter(
         user=user, purpose=purpose, channel=channel, consumed=False
@@ -200,6 +210,10 @@ def register(data, merchant=False):
 
 
 def login_user(data):
+    raw_ident = (data.get("phone") or data.get("email") or "").strip().lower()
+    lock_key = f"auth:login_fail:{hashlib.sha256(raw_ident.encode('utf-8')).hexdigest()}" if raw_ident else ""
+    if lock_key and (cache.get(lock_key) or 0) >= 8:
+        raise DomainError("THROTTLED", 429)
     account = None
     founder = None
     if data.get("phone"):
@@ -238,7 +252,12 @@ def login_user(data):
         else "unknown-" + secrets.token_hex(16)
     )
     user = authenticate(username=username, password=data["password"])
-    require(user is not None, "INVALID_CREDENTIALS", 401)
+    if user is None:
+        if lock_key:
+            cache.set(lock_key, (cache.get(lock_key) or 0) + 1, timeout=900)
+        raise DomainError("INVALID_CREDENTIALS", 401)
+    if lock_key:
+        cache.delete(lock_key)
     return user
 
 

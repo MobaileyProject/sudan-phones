@@ -292,3 +292,35 @@ class SecurityHardeningTests(TestCase):
             f"/api/v1/admin/ads/{third.pk}", {"paid_amount_sdg": "-50.00"}, format="json"
         )
         self.assertEqual(res_neg.status_code, 400)
+
+    def test_per_account_login_lockout_and_visitor_query_param_ignored(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        client = APIClient()
+        # 8 failed login attempts lock out the target account regardless of IP rotation
+        for idx in range(8):
+            res = client.post(
+                "/api/v1/auth/login",
+                {"phone": "+249912340001", "password": "WrongPassword!"},
+                format="json",
+                REMOTE_ADDR=f"198.51.100.{idx + 1}",
+            )
+            self.assertEqual(res.status_code, 401)
+        locked = client.post(
+            "/api/v1/auth/login",
+            {"phone": "+249912340001", "password": "OwnerPass42!"},
+            format="json",
+            REMOTE_ADDR="198.51.100.99",
+        )
+        self.assertEqual(locked.status_code, 429)
+        cache.clear()
+
+        # Query-string ?visitor_id= must not authenticate guest push token registration
+        guest = APIClient()
+        q_res = guest.post(
+            "/api/v1/me/push-token?visitor_id=leaked-in-url-123",
+            {"token": "fcm-query-leak-token-123456", "platform": "android"},
+            format="json",
+        )
+        self.assertEqual(q_res.status_code, 401)

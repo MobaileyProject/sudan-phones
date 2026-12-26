@@ -329,18 +329,18 @@ export function CustomerListingDetails({
                   <button
                     type="button"
                     onClick={() => setPhotoIdx((i) => (i - 1 + listing.photos.length) % listing.photos.length)}
-                    aria-label="Previous photo"
-                    className="clay-pill clay-focus-ring absolute start-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-[#172B20] flex items-center justify-center"
+                    aria-label={lang === 'ar' ? 'الصورة السابقة' : 'Previous photo'}
+                    className="clay-pill clay-focus-ring absolute start-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full text-[#172B20] flex items-center justify-center"
                   >
-                    {lang === 'ar' ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+                    {lang === 'ar' ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
                   </button>
                   <button
                     type="button"
                     onClick={() => setPhotoIdx((i) => (i + 1) % listing.photos.length)}
-                    aria-label="Next photo"
-                    className="clay-pill clay-focus-ring absolute end-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-[#172B20] flex items-center justify-center"
+                    aria-label={lang === 'ar' ? 'الصورة التالية' : 'Next photo'}
+                    className="clay-pill clay-focus-ring absolute end-2.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full text-[#172B20] flex items-center justify-center"
                   >
-                    {lang === 'ar' ? <ChevronLeft className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                    {lang === 'ar' ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                   </button>
                 </div>
               )}

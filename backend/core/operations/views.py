@@ -365,11 +365,19 @@ class FavoriteDetailView(DomainView):
 
 
 def _visitor_id(request):
-    return (
-        request.headers.get("X-Chat-Visitor-Id")
-        or request.query_params.get("visitor_id")
-        or ""
-    )
+    # Read visitor ID only from request header (never query string, which leaks in URLs/logs/Referers)
+    return (request.headers.get("X-Chat-Visitor-Id") or "").strip()
+
+
+class PublicEngagementThrottle(SimpleRateThrottle):
+    rate = "60/min"
+    scope = "public_engagement"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": self.get_ident(request),
+        }
 
 
 class AllProductRatingsView(DomainView):
@@ -477,6 +485,7 @@ class NotificationsReadView(DomainView):
 
 class PushTokenView(DomainView):
     permission_classes = [AllowAny]
+    throttle_classes = [PublicEngagementThrottle]
 
     @contract("API-117", "P5", request=PushTokenInput, response=PushTokenResponse, auth=[])
     def post(self, request):
@@ -598,6 +607,7 @@ class ActiveAdsView(DomainView):
 class AdImpressionView(DomainView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [PublicEngagementThrottle]
 
     @contract(
         "API-107",
@@ -616,6 +626,7 @@ class AdImpressionView(DomainView):
 class AdClickView(DomainView):
     authentication_classes = []
     permission_classes = [AllowAny]
+    throttle_classes = [PublicEngagementThrottle]
 
     @contract(
         "API-108", "P5", request=AdClickInput, response=SponsoredAdResponse, auth=[]

@@ -201,6 +201,16 @@ def process_asset(asset_id):
             thumb_key,
         )
         locked.save(update_fields=["status", "processed_key", "thumbnail_key"])
+        raw_upload_key = locked.upload_key
+
+        def _cleanup_quarantine():
+            if raw_upload_key and raw_upload_key.startswith("quarantine/"):
+                try:
+                    storage().delete(raw_upload_key)
+                except Exception:
+                    pass
+
+        transaction.on_commit(_cleanup_quarantine)
         if locked.purpose == "listing" and store.status == "verified":
             from core.listings.services import publish_ready
 
